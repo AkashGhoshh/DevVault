@@ -2,10 +2,12 @@
 // Linear & Raycast Tech-Noir Architecture with Command Palette (⌘K) & Dark/Light Theming
 // Impeccable Craft & UI-UX Pro Max Design System
 
-import { setupEditor, setEditorContent, getEditorContent, focusEditor, updateEditorTheme, applyFormatting } from './editor.js?v=2.9';
+import { setupEditor, setEditorContent, getEditorContent, focusEditor, updateEditorTheme, applyFormatting } from './editor.js?v=3.0';
 import { renderPreview, copyToClipboard, toggleBlockView } from './markdown.js?v=3.4';
 import { initSidebar, renderSidebar, clearSearch, getSelectedTag, setSelectedTag } from './sidebar.js?v=2.9';
 import { showDialog, initDiagramModal, closeDiagramModal } from './modals.js?v=2.9';
+import { fsSync } from './fsSync.js?v=1.0';
+import { exporter } from './exporter.js?v=1.0';
 
 // State Management
 let notes = [];
@@ -216,6 +218,25 @@ async function loadNotes() {
             console.warn("Could not load local notes cache", err);
         }
 
+        // 2b. If local disk folder is linked, read directly from physical disk
+        if (window.fsSync && window.fsSync.isLinked()) {
+            try {
+                const diskNotes = await window.fsSync.readAllNotesFromDisk();
+                if (diskNotes && diskNotes.length > 0) {
+                    diskNotes.forEach(dn => {
+                        const existingIdx = localNotes.findIndex(ln => ln.id === dn.id);
+                        if (existingIdx > -1) {
+                            localNotes[existingIdx] = dn;
+                        } else {
+                            localNotes.push(dn);
+                        }
+                    });
+                }
+            } catch (fsErr) {
+                console.warn("[loadNotes] Could not read disk notes on init:", fsErr);
+            }
+        }
+
         // 3. Seamlessly merge server notes and local notes
         const mergedNotesMap = new Map();
 
@@ -342,6 +363,15 @@ async function saveNoteContent(id, content) {
 
     await window.storageManager.saveNote(note);
 
+    // Sync to physical disk folder if linked
+    if (window.fsSync && window.fsSync.isLinked()) {
+        try {
+            await window.fsSync.writeNoteToDisk(note);
+        } catch (fsErr) {
+            console.warn("[fsSync] Auto-save to disk failed:", fsErr);
+        }
+    }
+
     // Sync to backend if cloud-linked or newly saved
     try {
         const payload = {
@@ -362,6 +392,15 @@ async function saveNoteContent(id, content) {
                 const data = await res.json();
                 note.cloudId = data.id;
                 await window.storageManager.saveNote(note);
+
+    // Sync to physical disk folder if linked
+    if (window.fsSync && window.fsSync.isLinked()) {
+        try {
+            await window.fsSync.writeNoteToDisk(note);
+        } catch (fsErr) {
+            console.warn("[fsSync] Auto-save to disk failed:", fsErr);
+        }
+    }
                 window.history.pushState({}, '', `?id=${data.id}`);
                 titleChanged = true;
             }
@@ -385,6 +424,15 @@ async function saveNoteContent(id, content) {
 async function saveNoteState(note) {
     note.updatedAt = Date.now();
     await window.storageManager.saveNote(note);
+
+    // Sync to physical disk folder if linked
+    if (window.fsSync && window.fsSync.isLinked()) {
+        try {
+            await window.fsSync.writeNoteToDisk(note);
+        } catch (fsErr) {
+            console.warn("[fsSync] Auto-save to disk failed:", fsErr);
+        }
+    }
 
     if (note.cloudId) {
         try {
@@ -410,6 +458,8 @@ async function saveNoteState(note) {
 // -----------------------------------------------------
 // Folder Management & Create Item Modal Controller
 // -----------------------------------------------------
+let activeCreateNoteFolder = 'Standalone';
+
 export function openCreateItemModal(defaultTab = 'note', preselectedFolder = 'Standalone') {
     const overlay = document.getElementById('createItemOverlay');
     const modal = document.getElementById('createItemModal');
@@ -417,43 +467,13 @@ export function openCreateItemModal(defaultTab = 'note', preselectedFolder = 'St
     const folderForm = document.getElementById('createFolderForm');
     const tabNoteBtn = document.getElementById('tabCreateNoteBtn');
     const tabFolderBtn = document.getElementById('tabCreateFolderBtn');
-    const folderSelect = document.getElementById('createNoteFolderSelect');
-    const inlineFolderWrap = document.getElementById('inlineFolderInputWrap');
-    const inlineFolderInput = document.getElementById('inlineFolderNameInput');
     const noteTitleInput = document.getElementById('createNoteTitleInput');
     const folderNameInput = document.getElementById('createFolderNameInput');
 
     if (!overlay || !modal) return;
 
-    // Populate folderSelect with all current folders + Standalone (Default to Standalone)
-    if (folderSelect) {
-        folderSelect.innerHTML = '';
+    activeCreateNoteFolder = (preselectedFolder && preselectedFolder !== 'Standalone') ? preselectedFolder : 'Standalone';
 
-        const optStandalone = document.createElement('option');
-        optStandalone.value = 'Standalone';
-        optStandalone.textContent = '📄 Standalone File (No Folder)';
-        if (!preselectedFolder || preselectedFolder === 'Standalone') {
-            optStandalone.selected = true;
-        }
-        folderSelect.appendChild(optStandalone);
-
-        const folders = getAllFolders();
-        folders.forEach(f => {
-            const opt = document.createElement('option');
-            opt.value = f;
-            opt.textContent = `📁 ${f}`;
-            if (f === preselectedFolder) opt.selected = true;
-            folderSelect.appendChild(opt);
-        });
-
-        const optNew = document.createElement('option');
-        optNew.value = '__new__';
-        optNew.textContent = '+ Create New Folder...';
-        folderSelect.appendChild(optNew);
-    }
-
-    if (inlineFolderWrap) inlineFolderWrap.classList.add('hidden');
-    if (inlineFolderInput) inlineFolderInput.value = '';
     if (noteTitleInput) noteTitleInput.value = '';
     if (folderNameInput) folderNameInput.value = '';
 
@@ -475,17 +495,6 @@ export function openCreateItemModal(defaultTab = 'note', preselectedFolder = 'St
 
     tabNoteBtn.onclick = () => switchTab('note');
     tabFolderBtn.onclick = () => switchTab('folder');
-
-    if (folderSelect) {
-        folderSelect.onchange = () => {
-            if (folderSelect.value === '__new__') {
-                inlineFolderWrap.classList.remove('hidden');
-                inlineFolderInput.focus();
-            } else {
-                inlineFolderWrap.classList.add('hidden');
-            }
-        };
-    }
 
     switchTab(defaultTab);
 
@@ -517,8 +526,6 @@ function initCreateItemModalWiring() {
     const noteForm = document.getElementById('createNoteForm');
     const folderForm = document.getElementById('createFolderForm');
     const noteTitleInput = document.getElementById('createNoteTitleInput');
-    const folderSelect = document.getElementById('createNoteFolderSelect');
-    const inlineFolderInput = document.getElementById('inlineFolderNameInput');
     const folderNameInput = document.getElementById('createFolderNameInput');
 
     if (closeBtn) closeBtn.onclick = closeCreateItemModal;
@@ -535,23 +542,8 @@ function initCreateItemModalWiring() {
         noteForm.onsubmit = async (e) => {
             e.preventDefault();
             const title = (noteTitleInput.value || '').trim() || 'Untitled Note';
-            let folder = folderSelect ? folderSelect.value : 'Standalone';
-
-            if (folder === '__new__') {
-                const newFolderName = (inlineFolderInput.value || '').trim();
-                if (newFolderName) {
-                    if (!customFolders.includes(newFolderName)) {
-                        customFolders.push(newFolderName);
-                        saveCustomFolders();
-                    }
-                    folder = newFolderName;
-                } else {
-                    folder = 'Standalone';
-                }
-            }
-
             closeCreateItemModal();
-            await createNewNote(folder, title);
+            await createNewNote(activeCreateNoteFolder, title);
         };
     }
 
@@ -589,20 +581,51 @@ window.createNewFolder = createNewFolder;
 
 export async function deleteFolder(folderName) {
     if (folderName === 'General' || folderName === 'Standalone') return;
-    const hasNotes = notes.some(n => n.folder === folderName);
-    if (hasNotes) {
-        await showDialog(`Folder "${folderName}" contains notes. Please delete or move those notes first.`, 'alert', 'Folder Not Empty');
-        return;
-    }
+    const folderNotes = notes.filter(n => n.folder === folderName);
 
-    const confirmed = await showDialog(`Delete empty folder "${folderName}"?`, 'confirm', 'Delete Folder');
-    if (!confirmed) return;
+    if (folderNotes.length > 0) {
+        const noteTitles = folderNotes.map(n => `"${n.title}"`).slice(0, 3).join(', ');
+        const extra = folderNotes.length > 3 ? ` and ${folderNotes.length - 3} more` : '';
+
+        const confirmed = await showDialog({
+            title: `Delete Folder "${folderName}"?`,
+            type: 'danger',
+            itemName: folderName,
+            itemType: 'Folder',
+            itemDetails: `${folderNotes.length} note${folderNotes.length === 1 ? '' : 's'} inside: ${noteTitles}${extra}`,
+            message: 'Deleting this folder will permanently remove all notes inside it from local disk and session memory.',
+            confirmText: 'Delete Folder & Notes'
+        });
+        if (!confirmed) return;
+
+        for (const note of folderNotes) {
+            await window.storageManager.deleteNote(note.id);
+            if (window.fsSync && window.fsSync.isLinked()) {
+                try { await window.fsSync.deleteNoteFromDisk(note); } catch(e) {}
+            }
+        }
+        notes = notes.filter(n => n.folder !== folderName);
+    } else {
+        const confirmed = await showDialog({
+            title: `Delete Empty Folder?`,
+            type: 'danger',
+            itemName: folderName,
+            itemType: 'Folder',
+            itemDetails: 'Empty directory (0 notes)',
+            message: 'Remove this empty folder directory.',
+            confirmText: 'Delete Folder'
+        });
+        if (!confirmed) return;
+    }
 
     customFolders = customFolders.filter(f => f !== folderName);
     saveCustomFolders();
 
-    const activeNote = notes.find(n => n.id === currentNoteId);
-    updateFolderSelectOptions(activeNote);
+    if (!notes.some(n => n.id === currentNoteId)) {
+        currentNoteId = notes.length > 0 ? String(notes[0].id) : null;
+        if (currentNoteId) await switchNote(currentNoteId);
+    }
+
     renderSidebar(notes, currentNoteId, '', customFolders);
 }
 window.deleteFolder = deleteFolder;
@@ -617,6 +640,15 @@ export async function moveNoteToFolder(noteId, targetFolder) {
     note.folder = normalizedFolder;
     note.updatedAt = Date.now();
     await window.storageManager.saveNote(note);
+
+    // Sync to physical disk folder if linked
+    if (window.fsSync && window.fsSync.isLinked()) {
+        try {
+            await window.fsSync.writeNoteToDisk(note);
+        } catch (fsErr) {
+            console.warn("[fsSync] Auto-save to disk failed:", fsErr);
+        }
+    }
 
     if (note.cloudId) {
         try {
@@ -636,47 +668,9 @@ export async function moveNoteToFolder(noteId, targetFolder) {
         }
     }
 
-    if (noteId === currentNoteId) {
-        updateFolderSelectOptions(note);
-    }
-
     renderSidebar(notes, currentNoteId, '', customFolders);
 }
 window.moveNoteToFolder = moveNoteToFolder;
-
-export function updateFolderSelectOptions(activeNote) {
-    const select = document.getElementById('noteFolderSelect');
-    if (!select) return;
-
-    const folders = getAllFolders();
-    const currentFolder = activeNote ? (activeNote.folder || 'Standalone') : 'Standalone';
-
-    select.innerHTML = '';
-
-    // Standalone File option
-    const optStandalone = document.createElement('option');
-    optStandalone.value = 'Standalone';
-    optStandalone.textContent = '📄 Standalone File';
-    if (currentFolder === 'Standalone' || !activeNote || !activeNote.folder) {
-        optStandalone.selected = true;
-    }
-    select.appendChild(optStandalone);
-
-    folders.forEach(folder => {
-        const option = document.createElement('option');
-        option.value = folder;
-        option.textContent = `📁 ${folder}`;
-        if (folder === currentFolder) {
-            option.selected = true;
-        }
-        select.appendChild(option);
-    });
-
-    const createOption = document.createElement('option');
-    createOption.value = '__new__';
-    createOption.textContent = '+ New Folder...';
-    select.appendChild(createOption);
-}
 
 // -----------------------------------------------------
 // Note Actions & State Management
@@ -769,6 +763,15 @@ export function updateActiveNoteHeader(note) {
     const pinText = document.getElementById('pinText');
     const tagsInput = document.getElementById('noteTagsInput');
     const tagsPills = document.getElementById('noteTagsPills');
+    const breadcrumbFolder = document.getElementById('breadcrumbFolder');
+    const breadcrumbFile = document.getElementById('breadcrumbFile');
+
+    if (breadcrumbFolder && breadcrumbFile) {
+        const rootFolder = (window.fsSync && window.fsSync.isLinked()) ? window.fsSync.getFolderName() : 'Vault';
+        const sub = (note && note.folder && note.folder !== 'Standalone' && note.folder !== 'General') ? `${note.folder}/` : '';
+        breadcrumbFolder.textContent = `${rootFolder}/${sub}`.replace(/\/+$/, '');
+        breadcrumbFile.textContent = `${(note ? (note.title || 'Untitled Note') : 'Untitled Note')}.md`;
+    }
 
     if (titleInput) {
         titleInput.value = note ? (note.title || '') : '';
@@ -806,8 +809,6 @@ export function updateActiveNoteHeader(note) {
             pinBtn.classList.add('text-content-secondary');
         }
     }
-
-    updateFolderSelectOptions(note);
 }
 
 // -----------------------------------------------------
@@ -903,11 +904,15 @@ export async function deleteTagGlobal(tagToDelete) {
     if (affectedNotes.length === 0) return;
 
     const countText = affectedNotes.length === 1 ? '1 note' : `${affectedNotes.length} notes`;
-    const confirmed = await showDialog(
-        `Are you sure you want to delete tag "#${cleanTag}" from ${countText}?`,
-        'confirm',
-        'Delete Tag Everywhere'
-    );
+    const confirmed = await showDialog({
+        title: 'Delete Tag Everywhere?',
+        type: 'danger',
+        itemName: `#${cleanTag}`,
+        itemType: 'Tag',
+        itemDetails: `Used across ${countText}`,
+        message: `Remove tag #${cleanTag} from all notes across your workspace.`,
+        confirmText: 'Remove Tag Everywhere'
+    });
     if (!confirmed) return;
 
     for (const note of affectedNotes) {
@@ -919,6 +924,15 @@ export async function deleteTagGlobal(tagToDelete) {
         note.tags = remaining.join(', ');
         note.updatedAt = Date.now();
         await window.storageManager.saveNote(note);
+
+    // Sync to physical disk folder if linked
+    if (window.fsSync && window.fsSync.isLinked()) {
+        try {
+            await window.fsSync.writeNoteToDisk(note);
+        } catch (fsErr) {
+            console.warn("[fsSync] Auto-save to disk failed:", fsErr);
+        }
+    }
 
         if (note.cloudId) {
             try {
@@ -956,6 +970,15 @@ export async function togglePinNote(id) {
     note.isPinned = !note.isPinned;
     note.updatedAt = Date.now();
     await window.storageManager.saveNote(note);
+
+    // Sync to physical disk folder if linked
+    if (window.fsSync && window.fsSync.isLinked()) {
+        try {
+            await window.fsSync.writeNoteToDisk(note);
+        } catch (fsErr) {
+            console.warn("[fsSync] Auto-save to disk failed:", fsErr);
+        }
+    }
 
     if (note.cloudId) {
         try {
@@ -1017,18 +1040,49 @@ export async function renameNote(id) {
 
 export async function deleteNote(id) {
     if (notes.length <= 1) {
-        await showDialog('You must have at least one note.', 'alert', 'Cannot Delete');
+        await showDialog({
+            title: 'Cannot Delete Note',
+            type: 'alert',
+            message: 'DevVault requires at least one active note in your workspace.'
+        });
         return;
     }
 
-    const isConfirmed = await showDialog('Are you sure you want to delete this note?', 'confirm', 'Delete Note');
-    if (!isConfirmed) return;
-
     const strId = String(id);
     const noteToDelete = notes.find(n => String(n.id) === strId || (n.cloudId && String(n.cloudId) === strId));
+    if (!noteToDelete) return;
+
+    const words = (noteToDelete.content || '').trim().length > 0 ? (noteToDelete.content || '').trim().split(/\s+/).length : 0;
+    const chars = (noteToDelete.content || '').length;
+    const folder = (noteToDelete.folder && noteToDelete.folder !== 'Standalone' && noteToDelete.folder !== 'General') ? noteToDelete.folder : 'Root Vault';
+    const tagList = (noteToDelete.tags || '').split(',').map(t => t.trim().replace(/^#/, '')).filter(Boolean);
+    const tagInfo = tagList.length > 0 ? `Tags: #${tagList.join(', #')}` : '';
+
+    const detailParts = [`${words} words`, `${chars} characters`];
+    if (tagInfo) detailParts.push(tagInfo);
+
+    const isConfirmed = await showDialog({
+        title: 'Delete Note Permanently?',
+        type: 'danger',
+        itemName: `${noteToDelete.title || 'Untitled Note'}.md`,
+        itemType: 'Note',
+        itemFolder: folder,
+        itemDetails: detailParts.join(' • '),
+        message: 'This note will be permanently removed from your local disk folder and session storage.',
+        confirmText: 'Delete Note'
+    });
+    if (!isConfirmed) return;
 
     notes = notes.filter(n => String(n.id) !== strId && (!n.cloudId || String(n.cloudId) !== strId));
     await window.storageManager.deleteNote(id);
+
+    if (noteToDelete && window.fsSync && window.fsSync.isLinked()) {
+        try {
+            await window.fsSync.deleteNoteFromDisk(noteToDelete);
+        } catch (fsErr) {
+            console.warn("[fsSync] Could not delete note on disk", fsErr);
+        }
+    }
 
     if (noteToDelete && noteToDelete.cloudId) {
         try {
@@ -1047,6 +1101,7 @@ export async function deleteNote(id) {
 
     renderSidebar(notes, currentNoteId, '', customFolders);
 }
+window.deleteNote = deleteNote;
 
 // -----------------------------------------------------
 // Stats Dock & Editor Change Handler (Debounced)
@@ -1055,15 +1110,12 @@ export function updateStatsDock(content) {
     const rawText = content || '';
     const words = rawText.trim().length > 0 ? rawText.trim().split(/\s+/).length : 0;
     const chars = rawText.length;
-    const readingMin = Math.max(1, Math.ceil(words / 200));
 
     const wordEl = document.getElementById('statWordCount');
     const charEl = document.getElementById('statCharCount');
-    const timeEl = document.getElementById('statReadingTime');
 
     if (wordEl) wordEl.innerHTML = `<i class="fa-solid fa-font text-[10px] text-content-muted"></i><span>${words} words</span>`;
     if (charEl) charEl.textContent = `${chars} chars`;
-    if (timeEl) timeEl.innerHTML = `<i class="fa-regular fa-clock text-[10px] text-content-muted"></i><span>${readingMin} min read</span>`;
 }
 
 function handleEditorChange(content) {
@@ -1085,13 +1137,6 @@ function handleEditorChange(content) {
                 hasUnsavedChanges = false;
             }
 
-            const saveStatus = document.getElementById('saveStatus');
-            if (saveStatus) {
-                saveStatus.innerHTML = '<i class="fa-solid fa-check text-emerald-400 mr-1.5"></i>Saved';
-                setTimeout(() => {
-                    saveStatus.innerHTML = '<i class="fa-solid fa-cloud text-indigo-400 mr-1.5 text-[10px]"></i> Auto-Save';
-                }, 1500);
-            }
             if (syncBadge) {
                 syncBadge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.8)]"></span><span>Synced</span>`;
             }
@@ -1406,6 +1451,17 @@ function getAvailableActions() {
         },
         {
             type: 'action',
+            id: 'action_delete_active_note',
+            title: 'Delete Active Note Permanently',
+            subtitle: activeNote ? `Delete "${activeNote.title}" with verification` : 'Permanently remove current note',
+            icon: 'fa-regular fa-trash-can text-rose-400',
+            shortcut: 'Alt+⌫',
+            run: () => {
+                if (currentNoteId) deleteNote(currentNoteId);
+            }
+        },
+        {
+            type: 'action',
             id: 'action_theme_cosmos',
             title: 'Color Grade: Cosmos (Midnight)',
             subtitle: 'Gamma Midnight — Deep space obsidian & electric indigo',
@@ -1484,6 +1540,84 @@ function getAvailableActions() {
             icon: 'fa-solid fa-arrows-left-right text-accent-light',
             shortcut: 'Page',
             run: () => setPageWidth('full')
+        },
+        {
+            type: 'action',
+            id: 'action_link_local_folder',
+            title: 'Link Local PC Folder (1:1 Disk Mirror)',
+            subtitle: 'Directly sync notes to physical folder on your computer',
+            icon: 'fa-regular fa-folder-open text-emerald-400',
+            shortcut: 'Ctrl+S',
+            run: () => connectLocalFolder()
+        },
+        {
+            type: 'action',
+            id: 'action_export_pdf',
+            title: 'Export: Formatted PDF Document (.pdf)',
+            subtitle: 'Print-style live verification sheet & download',
+            icon: 'fa-regular fa-file-pdf text-rose-400',
+            shortcut: 'Export',
+            run: () => {
+                const activeNote = notes.find(n => n.id === currentNoteId);
+                if (window.exporter) window.exporter.openPreview('pdf', activeNote, notes);
+            }
+        },
+        {
+            type: 'action',
+            id: 'action_export_docx',
+            title: 'Export: Word Document (.docx)',
+            subtitle: 'Formatted Word document with headings & code blocks',
+            icon: 'fa-regular fa-file-word text-blue-400',
+            shortcut: 'Export',
+            run: () => {
+                const activeNote = notes.find(n => n.id === currentNoteId);
+                if (window.exporter) window.exporter.openPreview('docx', activeNote, notes);
+            }
+        },
+        {
+            type: 'action',
+            id: 'action_export_png',
+            title: 'Export: Long Full-Page Image (.png)',
+            subtitle: 'Continuous high-resolution rendered note capture',
+            icon: 'fa-regular fa-image text-emerald-400',
+            shortcut: 'Export',
+            run: () => {
+                const activeNote = notes.find(n => n.id === currentNoteId);
+                if (window.exporter) window.exporter.openPreview('png', activeNote, notes);
+            }
+        },
+        {
+            type: 'action',
+            id: 'action_export_zip',
+            title: 'Export: Full Vault Archive (.zip)',
+            subtitle: 'Complete 1:1 backup of all folders and markdown files',
+            icon: 'fa-solid fa-file-zipper text-amber-400',
+            shortcut: 'Export',
+            run: () => {
+                const activeNote = notes.find(n => n.id === currentNoteId);
+                if (window.exporter) window.exporter.openPreview('zip', activeNote, notes);
+            }
+        },
+        {
+            type: 'action',
+            id: 'action_export_md',
+            title: 'Export: Raw Markdown (.md)',
+            subtitle: 'Markdown note with YAML frontmatter metadata',
+            icon: 'fa-brands fa-markdown text-purple-400',
+            shortcut: 'Export',
+            run: () => {
+                const activeNote = notes.find(n => n.id === currentNoteId);
+                if (window.exporter) window.exporter.openPreview('md', activeNote, notes);
+            }
+        },
+        {
+            type: 'action',
+            id: 'action_exit_app',
+            title: 'Exit / Reset Workspace (Zero Footprint)',
+            subtitle: 'Save to local folder or purge temporary browser memory',
+            icon: 'fa-solid fa-door-open text-rose-400',
+            shortcut: 'Exit',
+            run: () => openExitGuardModal()
         }
     ];
 }
@@ -1640,6 +1774,360 @@ function initPageResizeHandles() {
 }
 
 // -----------------------------------------------------
+// Local Disk Folder Sync & Multi-Format Export Controller
+// -----------------------------------------------------
+export function updateFolderStatusPill() {
+    const pill = document.getElementById('folderStatusPill');
+    const dot = document.getElementById('folderStatusDot');
+    const text = document.getElementById('folderStatusText');
+    const subtext = document.getElementById('folderStatusSubtext');
+    if (!pill || !dot || !text) return;
+
+    if (window.fsSync && window.fsSync.isLinked()) {
+        pill.classList.add('is-linked');
+        const count = notes.length;
+        const countLabel = `${count} note${count === 1 ? '' : 's'}`;
+        const mode = window.fsSync.getMode ? window.fsSync.getMode() : 'native';
+
+        if (mode === 'native') {
+            dot.className = 'w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)]';
+            text.textContent = window.fsSync.getFolderName();
+            if (subtext) subtext.textContent = countLabel;
+            pill.title = `Bound to: ${window.fsSync.getFolderName()} (Click to change folder)`;
+        } else {
+            dot.className = 'w-2 h-2 rounded-full bg-teal-400 shadow-[0_0_8px_rgba(45,212,191,0.8)]';
+            text.textContent = window.fsSync.getFolderName();
+            if (subtext) subtext.textContent = `${countLabel} • Session`;
+            pill.title = `Imported: ${window.fsSync.getFolderName()} (Firefox Session Mode)`;
+        }
+    } else {
+        pill.classList.remove('is-linked');
+        dot.className = 'w-2 h-2 rounded-full bg-amber-400 animate-pulse';
+        text.textContent = 'Session Mode';
+        if (subtext) subtext.textContent = 'Click to link folder';
+        pill.title = 'Session Mode (Click to bind PC folder)';
+    }
+}
+window.updateFolderStatusPill = updateFolderStatusPill;
+
+export async function syncWithDiskNow() {
+    const syncIcon = document.getElementById('syncFolderIcon');
+
+    if (!window.fsSync || !window.fsSync.isLinked()) {
+        await connectLocalFolder();
+        return;
+    }
+
+    if (syncIcon) {
+        syncIcon.classList.add('fa-spin', 'text-accent-light');
+    }
+
+    try {
+        if (hasUnsavedChanges && currentNoteId) {
+            const content = getEditorContent();
+            await saveNoteContent(currentNoteId, content);
+            hasUnsavedChanges = false;
+        }
+
+        const diskNotes = await window.fsSync.readAllNotesFromDisk();
+
+        if (diskNotes && Array.isArray(diskNotes)) {
+            const diskMap = new Map();
+            diskNotes.forEach(dn => diskMap.set(String(dn.id), dn));
+
+            // Merge disk notes into in-memory notes
+            diskNotes.forEach(dn => {
+                const existing = notes.find(n => String(n.id) === String(dn.id));
+                if (!existing) {
+                    notes.push(dn);
+                } else if ((dn.updatedAt || 0) > (existing.updatedAt || 0)) {
+                    existing.content = dn.content;
+                    existing.title = dn.title;
+                    existing.folder = dn.folder;
+                    existing.tags = dn.tags;
+                    existing.updatedAt = dn.updatedAt;
+                }
+            });
+
+            // Persist to session storage
+            for (const n of notes) {
+                await window.storageManager.saveNote(n);
+            }
+
+            // Update customFolders
+            const diskFolders = new Set(customFolders);
+            notes.forEach(n => {
+                const f = (n.folder || '').trim();
+                if (f && f.toLowerCase() !== 'standalone' && f.toLowerCase() !== 'general') {
+                    diskFolders.add(f);
+                }
+            });
+            customFolders = Array.from(diskFolders);
+
+            // Refresh active note
+            const active = notes.find(n => String(n.id) === String(currentNoteId));
+            if (active) {
+                setEditorContent(active.content);
+                updateStatsDock(active.content);
+                updateActiveNoteHeader(active);
+                const previewContainer = document.getElementById('preview-container');
+                if (previewContainer) {
+                    renderPreview(active.content, previewContainer);
+                }
+            }
+
+            renderSidebar(notes, currentNoteId, '', customFolders);
+            updateFolderStatusPill();
+        }
+    } catch (err) {
+        console.error('[syncWithDiskNow] Failed to sync:', err);
+    } finally {
+        setTimeout(() => {
+            if (syncIcon) {
+                syncIcon.classList.remove('fa-spin', 'text-accent-light');
+            }
+        }, 500);
+    }
+}
+window.syncWithDiskNow = syncWithDiskNow;
+
+export async function connectLocalFolder() {
+    if (!window.fsSync) {
+        await showDialog('File system synchronization driver failed to load.', 'alert', 'Sync Error');
+        return false;
+    }
+
+    try {
+        const folderName = await window.fsSync.selectFolder();
+        if (!folderName) return false;
+
+        updateFolderStatusPill();
+
+        // 1. Read existing .md / .txt files from disk or fallback
+        const diskNotes = await window.fsSync.readAllNotesFromDisk();
+
+        if (diskNotes && diskNotes.length > 0) {
+            const diskMap = new Map();
+            diskNotes.forEach(dn => diskMap.set(String(dn.id), dn));
+
+            // Merge in-memory notes only if they don't collide and aren't default starter notes
+            notes.forEach(n => {
+                if (n.title === 'Welcome to DevVault') return;
+                const idStr = String(n.id);
+                if (!diskMap.has(idStr)) {
+                    diskMap.set(idStr, n);
+                }
+            });
+            notes = Array.from(diskMap.values());
+        }
+
+        // 2. Persist to storageManager so F5 retains all notes
+        for (const n of notes) {
+            await window.storageManager.saveNote(n);
+        }
+
+        // 3. Update customFolders based on actual subdirectories found
+        const diskFolders = new Set(customFolders);
+        notes.forEach(n => {
+            const f = (n.folder || '').trim();
+            if (f && f.toLowerCase() !== 'standalone' && f.toLowerCase() !== 'general') {
+                diskFolders.add(f);
+            }
+        });
+        customFolders = Array.from(diskFolders);
+
+        // 4. Select active note and update editor immediately
+        if (notes.length > 0) {
+            const targetNote = notes.find(n => String(n.id) === String(currentNoteId)) || notes[0];
+            currentNoteId = String(targetNote.id);
+            setEditorContent(targetNote.content);
+            updateStatsDock(targetNote.content);
+            updateActiveNoteHeader(targetNote);
+            const previewContainer = document.getElementById('preview-container');
+            if (previewContainer) {
+                renderPreview(targetNote.content, previewContainer);
+            }
+        }
+
+        renderSidebar(notes, currentNoteId, '', customFolders);
+        return true;
+    } catch (err) {
+        console.error("Failed to connect local folder:", err);
+        await showDialog(`Failed to connect folder: ${err.message}`, 'alert', 'Folder Connection Error');
+        return false;
+    }
+}
+window.connectLocalFolder = connectLocalFolder;
+
+export function openExitGuardModal() {
+    const modal = document.getElementById('exitGuardModal');
+    if (!modal) return;
+    modal.classList.remove('hidden');
+    modal.classList.add('flex');
+    requestAnimationFrame(() => {
+        modal.classList.remove('opacity-0');
+        const box = modal.querySelector('.exit-modal-box');
+        if (box) {
+            box.classList.remove('scale-95');
+            box.classList.add('scale-100');
+        }
+    });
+}
+window.openExitGuardModal = openExitGuardModal;
+
+export function closeExitGuardModal() {
+    const modal = document.getElementById('exitGuardModal');
+    if (!modal) return;
+    modal.classList.add('opacity-0');
+    const box = modal.querySelector('.exit-modal-box');
+    if (box) {
+        box.classList.remove('scale-100');
+        box.classList.add('scale-95');
+    }
+    setTimeout(() => {
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+    }, 200);
+}
+window.closeExitGuardModal = closeExitGuardModal;
+
+function initExitGuardModal() {
+    const modal = document.getElementById('exitGuardModal');
+    if (!modal) return;
+
+    const saveBtn = document.getElementById('exitGuardSaveBtn');
+    const zipBtn = document.getElementById('exitGuardZipBtn');
+    const discardBtn = document.getElementById('exitGuardDiscardBtn');
+    const cancelBtn = document.getElementById('exitGuardCancelBtn');
+
+    if (cancelBtn) {
+        cancelBtn.addEventListener('click', closeExitGuardModal);
+    }
+
+    if (saveBtn) {
+        saveBtn.addEventListener('click', async () => {
+            closeExitGuardModal();
+            await connectLocalFolder();
+        });
+    }
+
+    if (zipBtn) {
+        zipBtn.addEventListener('click', async () => {
+            if (window.exporter) {
+                await window.exporter.downloadZip(`devvault-backup-${new Date().toISOString().slice(0, 10)}.zip`);
+            }
+            closeExitGuardModal();
+        });
+    }
+
+    if (discardBtn) {
+        discardBtn.addEventListener('click', async () => {
+            const confirmed = await showDialog(
+                'Are you sure you want to delete all session data? This will completely wipe all temporary notes and leave zero data in your browser.',
+                'confirm',
+                'Confirm Zero-Footprint Exit'
+            );
+            if (confirmed) {
+                await window.storageManager.purgeSessionData();
+                if (window.fsSync) await window.fsSync.disconnectFolder();
+                window.location.reload();
+            }
+        });
+    }
+
+    modal.addEventListener('click', (e) => {
+        if (e.target === modal) closeExitGuardModal();
+    });
+}
+
+function initExportAndSyncUI() {
+    // 1. Folder Status Pill Click
+    const folderPill = document.getElementById('folderStatusPill');
+    if (folderPill) {
+        folderPill.addEventListener('click', async () => {
+            if (window.fsSync && window.fsSync.isLinked()) {
+                const confirmed = await showDialog(
+                    `Currently linked to: "${window.fsSync.getFolderName()}". Would you like to switch to a different folder?`,
+                    'confirm',
+                    'Switch Local Folder'
+                );
+                if (confirmed) {
+                    await connectLocalFolder();
+                }
+            } else {
+                await connectLocalFolder();
+            }
+        });
+    }
+
+    // 1b. Dedicated Manual Sync Button (Scan PC disk for external edits)
+    const syncFolderNowBtn = document.getElementById('syncFolderNowBtn');
+    if (syncFolderNowBtn) {
+        syncFolderNowBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            syncWithDiskNow();
+        });
+    }
+
+    // 2. Export Dropdown Menu Toggle
+    const exportDropdownBtn = document.getElementById('exportDropdownBtn');
+    const exportDropdownMenu = document.getElementById('exportDropdownMenu');
+    if (exportDropdownBtn && exportDropdownMenu) {
+        exportDropdownBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            exportDropdownMenu.classList.toggle('hidden');
+        });
+
+        document.addEventListener('click', (e) => {
+            if (!exportDropdownMenu.contains(e.target) && e.target !== exportDropdownBtn) {
+                exportDropdownMenu.classList.add('hidden');
+            }
+        });
+
+        // Menu item click handlers
+        exportDropdownMenu.querySelectorAll('.export-menu-item').forEach(item => {
+            item.addEventListener('click', async () => {
+                const action = item.getAttribute('data-action');
+                exportDropdownMenu.classList.add('hidden');
+                const activeNote = notes.find(n => n.id === currentNoteId);
+
+                switch (action) {
+                    case 'link-folder':
+                        await connectLocalFolder();
+                        break;
+                    case 'export-pdf':
+                        if (window.exporter) window.exporter.openPreview('pdf', activeNote, notes);
+                        break;
+                    case 'export-docx':
+                        if (window.exporter) window.exporter.openPreview('docx', activeNote, notes);
+                        break;
+                    case 'export-png':
+                        if (window.exporter) window.exporter.openPreview('png', activeNote, notes);
+                        break;
+                    case 'export-md':
+                        if (window.exporter) window.exporter.openPreview('md', activeNote, notes);
+                        break;
+                    case 'export-zip':
+                        if (window.exporter) window.exporter.openPreview('zip', activeNote, notes);
+                        break;
+                    case 'exit-app':
+                        openExitGuardModal();
+                        break;
+                }
+            });
+        });
+    }
+
+    // 3. Exit Guard Modal Wiring
+    initExitGuardModal();
+
+    // 4. Initialize Exporter modal listeners
+    if (window.exporter) {
+        window.exporter.init();
+    }
+}
+
+// -----------------------------------------------------
 // Initialization & Event Wiring
 // -----------------------------------------------------
 async function initApp() {
@@ -1647,6 +2135,17 @@ async function initApp() {
     setTheme(getSavedTheme());
     setColorGrade(getSavedColorGrade());
     setPageWidth(getSavedPageWidth());
+
+    // Native File System Sync & Exporter Initialization
+    if (window.fsSync) {
+        await window.fsSync.init();
+        updateFolderStatusPill();
+        window.fsSync.subscribe(() => {
+            updateFolderStatusPill();
+        });
+    }
+
+    initExportAndSyncUI();
 
     // Clean Page Width Toggle Button
     const pageWidthToggleBtn = document.getElementById('pageWidthToggleBtn');
@@ -1686,7 +2185,7 @@ async function initApp() {
     initCreateItemModalWiring();
 
     initSidebar({
-        onNewNote: (folder) => openCreateItemModal('note', folder || 'Standalone'),
+        onNewNote: (folder) => createNewNote(folder || ''),
         onNewFolder: () => openCreateItemModal('folder'),
         onDeleteFolder: (folder) => deleteFolder(folder),
         onMoveNoteToFolder: (noteId, folder) => moveNoteToFolder(noteId, folder),
@@ -1718,6 +2217,15 @@ async function initApp() {
             note.title = e.target.value.trim() || 'Untitled Note';
             note.updatedAt = Date.now();
             await window.storageManager.saveNote(note);
+
+    // Sync to physical disk folder if linked
+    if (window.fsSync && window.fsSync.isLinked()) {
+        try {
+            await window.fsSync.writeNoteToDisk(note);
+        } catch (fsErr) {
+            console.warn("[fsSync] Auto-save to disk failed:", fsErr);
+        }
+    }
             if (note.cloudId) {
                 try {
                     await fetch(`/api/pastes/${note.cloudId}`, {
@@ -1736,33 +2244,6 @@ async function initApp() {
                 }
             }
             renderSidebar(notes, currentNoteId, '', customFolders);
-        });
-    }
-
-    // Formatting Toolbar Handlers (Obsidian + Notion Hybrid)
-    const formatToolbar = document.getElementById('formatToolbar');
-    if (formatToolbar) {
-        formatToolbar.querySelectorAll('.format-btn').forEach(btn => {
-            // Prevent CodeMirror from losing focus/selection on mouse click
-            btn.addEventListener('mousedown', (e) => {
-                e.preventDefault();
-            });
-
-            btn.addEventListener('click', (e) => {
-                e.preventDefault();
-                const format = btn.getAttribute('data-format');
-                if (format) {
-                    applyFormatting(format);
-                    const content = getEditorContent();
-                    const activeNote = notes.find(n => n.id === currentNoteId);
-                    if (activeNote) {
-                        activeNote.content = content;
-                        saveNoteState(activeNote);
-                        const previewContainer = document.getElementById('preview-container');
-                        if (previewContainer) renderPreview(content, previewContainer);
-                    }
-                }
-            });
         });
     }
 
@@ -1826,45 +2307,6 @@ async function initApp() {
             if (currentNoteId) {
                 togglePinNote(currentNoteId);
             }
-        });
-    }
-
-    const folderSelect = document.getElementById('noteFolderSelect');
-    if (folderSelect) {
-        folderSelect.addEventListener('change', async (e) => {
-            const selectedVal = e.target.value;
-            if (selectedVal === '__new__') {
-                openCreateItemModal('folder');
-                updateFolderSelectOptions(notes.find(n => n.id === currentNoteId));
-                return;
-            }
-
-            const note = notes.find(n => n.id === currentNoteId);
-            if (!note) return;
-
-            note.folder = selectedVal;
-            note.updatedAt = Date.now();
-            await window.storageManager.saveNote(note);
-
-            if (note.cloudId) {
-                try {
-                    await fetch(`/api/pastes/${note.cloudId}`, {
-                        method: 'PUT',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({
-                            title: note.title,
-                            content: note.content,
-                            tags: note.tags || '',
-                            isPinned: !!note.isPinned,
-                            folder: note.folder
-                        })
-                    });
-                } catch (err) {
-                    console.warn("Failed to sync folder to server", err);
-                }
-            }
-
-            renderSidebar(notes, currentNoteId, '', customFolders);
         });
     }
 
@@ -2033,21 +2475,30 @@ document.addEventListener('keydown', async (e) => {
         return;
     }
 
-    // Ctrl+S / Cmd+S: Save current note immediately
+    // Ctrl+S / Cmd+S: Adaptive Routing (Disk Mirror vs Folder Picker)
     if ((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'S')) {
         e.preventDefault();
+        clearTimeout(saveTimeout);
+        const content = getEditorContent();
         if (currentNoteId) {
-            clearTimeout(saveTimeout);
-            const content = getEditorContent();
             await saveNoteContent(currentNoteId, content);
-            hasUnsavedChanges = false;
-            const saveStatus = document.getElementById('saveStatus');
-            if (saveStatus) {
-                saveStatus.innerHTML = '<i class="fa-solid fa-check text-emerald-400 mr-1.5"></i>Saved!';
-                setTimeout(() => {
-                    saveStatus.innerHTML = '<i class="fa-solid fa-cloud mr-1.5 text-indigo-400"></i> Auto-Save';
-                }, 1500);
+        }
+        hasUnsavedChanges = false;
+
+        const activeNote = notes.find(n => n.id === currentNoteId);
+
+        if (window.fsSync && window.fsSync.isLinked()) {
+            if (activeNote) {
+                try {
+                    await window.fsSync.writeNoteToDisk(activeNote);
+                } catch (fsErr) {
+                    console.error("Disk save error:", fsErr);
+                }
             }
+        } else {
+            try {
+                await connectLocalFolder();
+            } catch (err) {}
         }
         return;
     }
@@ -2071,6 +2522,14 @@ document.addEventListener('keydown', async (e) => {
             if (previewContainer) renderPreview(content, previewContainer);
             return;
         }
+        if (key === 'u') {
+            e.preventDefault();
+            applyFormatting('underline');
+            const content = getEditorContent();
+            const previewContainer = document.getElementById('preview-container');
+            if (previewContainer) renderPreview(content, previewContainer);
+            return;
+        }
         if (key === 'e') {
             e.preventDefault();
             applyFormatting('code');
@@ -2089,10 +2548,20 @@ document.addEventListener('keydown', async (e) => {
         }
     }
 
-    // Alt+N / Option+N: Create new item modal
+    // Alt+Backspace or Ctrl+Shift+D: Delete current active note with rich cross-verification
+    const isEditingInput = document.activeElement && (document.activeElement.tagName === 'INPUT' || document.activeElement.tagName === 'TEXTAREA');
+    if (((e.altKey && e.key === 'Backspace' && !isEditingInput) || ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === 'D' || e.key === 'd'))) && !isCmdPaletteOpen) {
+        e.preventDefault();
+        if (currentNoteId) {
+            deleteNote(currentNoteId);
+        }
+        return;
+    }
+
+    // Alt+N / Option+N: Create new note instantly
     if (e.altKey && (e.key === 'n' || e.key === 'N')) {
         e.preventDefault();
-        openCreateItemModal('note', 'Standalone');
+        createNewNote('');
         return;
     }
 
@@ -2112,12 +2581,51 @@ document.addEventListener('keydown', async (e) => {
             closeCommandPalette();
             return;
         }
+        if (window.exporter) {
+            window.exporter.closePreviewModal();
+        }
+        closeExitGuardModal();
         closeDiagramModal();
         const searchInput = document.getElementById('noteSearchInput');
         if (searchInput && document.activeElement === searchInput) {
             clearSearch();
             renderSidebar(notes, currentNoteId, '', customFolders);
             searchInput.blur();
+        }
+    }
+});
+
+// -----------------------------------------------------
+// External Changes Hot-Reload on Focus (VS Code / Obsidian Sync)
+// -----------------------------------------------------
+window.addEventListener('focus', async () => {
+    if (window.fsSync && window.fsSync.isLinked()) {
+        try {
+            const diskNotes = await window.fsSync.readAllNotesFromDisk();
+            if (diskNotes && diskNotes.length > 0) {
+                let updatedAny = false;
+                diskNotes.forEach(dn => {
+                    const local = notes.find(n => n.id === dn.id);
+                    if (local && dn.updatedAt > (local.updatedAt || 0) && !hasUnsavedChanges) {
+                        local.content = dn.content;
+                        local.title = dn.title;
+                        local.folder = dn.folder;
+                        local.updatedAt = dn.updatedAt;
+                        updatedAny = true;
+                    }
+                });
+                if (updatedAny) {
+                    const active = notes.find(n => n.id === currentNoteId);
+                    if (active) {
+                        setEditorContent(active.content);
+                        const previewContainer = document.getElementById('preview-container');
+                        if (previewContainer) renderPreview(active.content, previewContainer);
+                    }
+                    renderSidebar(notes, currentNoteId, '', customFolders);
+                }
+            }
+        } catch (e) {
+            console.warn('[fsSync] Focus reload check notice:', e);
         }
     }
 });

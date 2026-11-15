@@ -1,41 +1,134 @@
-// DevVault — Lightweight LocalStorage Persistence
+// DevVault — Ephemeral Session Storage & Zero-Footprint Exit Purger
+// Safeguards notes in active session memory (IndexedDB) during editing & F5 refreshes
+// Completely purges all data on clean exit if user chooses "Do Not Save"
+
+const EPHEMERAL_DB_NAME = 'devvault_ephemeral_db';
+const EPHEMERAL_STORE_NAME = 'session_notes';
+const LEGACY_STORAGE_KEY = 'dumpyard_notes';
+
 class StorageManager {
     constructor() {
-        this.STORAGE_KEY = 'dumpyard_notes';
+        this.dbPromise = this.initIndexedDB();
+    }
+
+    async initIndexedDB() {
+        return new Promise((resolve, reject) => {
+            const req = indexedDB.open(EPHEMERAL_DB_NAME, 1);
+            req.onupgradeneeded = (e) => {
+                const db = e.target.result;
+                if (!db.objectStoreNames.contains(EPHEMERAL_STORE_NAME)) {
+                    db.createObjectStore(EPHEMERAL_STORE_NAME, { keyPath: 'id' });
+                }
+            };
+            req.onsuccess = () => resolve(req.result);
+            req.onerror = () => {
+                console.warn('[StorageManager] IndexedDB fallback to sessionStorage:', req.error);
+                resolve(null);
+            };
+        });
     }
 
     async loadNotes() {
         try {
-            const data = localStorage.getItem(this.STORAGE_KEY);
-            return data ? JSON.parse(data) : [];
+            const db = await this.dbPromise;
+            if (db) {
+                return new Promise((resolve) => {
+                    const tx = db.transaction(EPHEMERAL_STORE_NAME, 'readonly');
+                    const store = tx.objectStore(EPHEMERAL_STORE_NAME);
+                    const req = store.getAll();
+                    req.onsuccess = () => {
+                        const notes = req.result || [];
+                        if (notes.length > 0) {
+                            resolve(notes);
+                        } else {
+                            // Check legacy localStorage or sessionStorage for migration
+                            const legacy = localStorage.getItem(LEGACY_STORAGE_KEY) || sessionStorage.getItem(LEGACY_STORAGE_KEY);
+                            resolve(legacy ? JSON.parse(legacy) : []);
+                        }
+                    };
+                    req.onerror = () => resolve([]);
+                });
+            }
+
+            // Fallback to sessionStorage (session-scoped)
+            const sessionData = sessionStorage.getItem(LEGACY_STORAGE_KEY);
+            if (sessionData) return JSON.parse(sessionData);
+
+            const localData = localStorage.getItem(LEGACY_STORAGE_KEY);
+            return localData ? JSON.parse(localData) : [];
         } catch (e) {
-            console.error('Failed to load notes from localStorage', e);
+            console.error('[StorageManager] Failed to load notes:', e);
             return [];
         }
     }
 
     async saveNote(noteObj) {
+        if (!noteObj || !noteObj.id) return;
         try {
+            const db = await this.dbPromise;
+            if (db) {
+                return new Promise((resolve) => {
+                    const tx = db.transaction(EPHEMERAL_STORE_NAME, 'readwrite');
+                    const store = tx.objectStore(EPHEMERAL_STORE_NAME);
+                    store.put(noteObj);
+                    tx.oncomplete = () => resolve();
+                    tx.onerror = () => resolve();
+                });
+            }
+
+            // Fallback to sessionStorage
             const notes = await this.loadNotes();
             const index = notes.findIndex(n => n.id === noteObj.id);
-            if (index > -1) {
-                notes[index] = noteObj;
-            } else {
-                notes.push(noteObj);
-            }
-            localStorage.setItem(this.STORAGE_KEY, JSON.stringify(notes));
+            if (index > -1) notes[index] = noteObj;
+            else notes.push(noteObj);
+            sessionStorage.setItem(LEGACY_STORAGE_KEY, JSON.stringify(notes));
         } catch (e) {
-            console.error('Failed to save note to localStorage', e);
+            console.error('[StorageManager] Failed to save note:', e);
         }
     }
 
     async deleteNote(id) {
         try {
+            const db = await this.dbPromise;
+            if (db) {
+                return new Promise((resolve) => {
+                    const tx = db.transaction(EPHEMERAL_STORE_NAME, 'readwrite');
+                    const store = tx.objectStore(EPHEMERAL_STORE_NAME);
+                    store.delete(String(id));
+                    store.delete(Number(id));
+                    tx.oncomplete = () => resolve();
+                    tx.onerror = () => resolve();
+                });
+            }
+
             let notes = await this.loadNotes();
             notes = notes.filter(n => n.id !== id);
-            localStorage.setItem(this.STORAGE_KEY, JSON.stringify(notes));
+            sessionStorage.setItem(LEGACY_STORAGE_KEY, JSON.stringify(notes));
         } catch (e) {
-            console.error('Failed to delete note from localStorage', e);
+            console.error('[StorageManager] Failed to delete note:', e);
+        }
+    }
+
+    // Zero-Footprint Exit Purger
+    // Called when user selects "Do Not Save" or explicitly resets the workspace
+    async purgeSessionData() {
+        try {
+            const db = await this.dbPromise;
+            if (db) {
+                await new Promise((resolve) => {
+                    const tx = db.transaction(EPHEMERAL_STORE_NAME, 'readwrite');
+                    const store = tx.objectStore(EPHEMERAL_STORE_NAME);
+                    store.clear();
+                    tx.oncomplete = () => resolve();
+                    tx.onerror = () => resolve();
+                });
+            }
+
+            sessionStorage.removeItem(LEGACY_STORAGE_KEY);
+            localStorage.removeItem(LEGACY_STORAGE_KEY);
+            console.log('[StorageManager] Session purged. Zero data retained in browser.');
+        } catch (e) {
+            console.warn('[StorageManager] Session purge notice:', e);
         }
     }
 }

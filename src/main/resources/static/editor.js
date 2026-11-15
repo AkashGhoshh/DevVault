@@ -147,6 +147,7 @@ let slashSelectedIndex = 0;
 let slashFilteredItems = [];
 let slashTriggerPos = 0;
 let slashMenuEl = null;
+let slashDismissedPos = null;
 
 function ensureSlashMenuElement() {
     if (slashMenuEl) return slashMenuEl;
@@ -230,7 +231,7 @@ function renderSlashMenuItems() {
     slashFilteredItems.forEach((item, index) => {
         const isSelected = index === slashSelectedIndex;
         const row = document.createElement('div');
-        row.className = `flex items-center justify-between px-2.5 py-2 rounded-lg cursor-pointer text-xs transition-colors ${
+        row.className = `slash-menu-row flex items-center justify-between px-2.5 py-2 rounded-lg cursor-pointer text-xs transition-colors ${
             isSelected
                 ? 'bg-accent-subtle border border-accent/40 text-content-primary shadow-sm'
                 : 'text-content-secondary hover:bg-white/5 hover:text-content-primary border border-transparent'
@@ -247,7 +248,7 @@ function renderSlashMenuItems() {
         textDiv.className = 'flex flex-col truncate min-w-0';
 
         const titleSpan = document.createElement('span');
-        titleSpan.className = `truncate font-medium text-xs ${isSelected ? 'text-content-primary font-semibold' : 'text-content-secondary'}`;
+        titleSpan.className = `slash-item-title truncate font-medium text-xs ${isSelected ? 'text-content-primary font-semibold' : 'text-content-secondary'}`;
         titleSpan.textContent = item.title;
 
         const subtitleSpan = document.createElement('span');
@@ -270,6 +271,10 @@ function renderSlashMenuItems() {
             e.preventDefault(); // Prevents blur
             executeSlashCommand(item);
         };
+        row.onclick = (e) => {
+            e.preventDefault();
+            executeSlashCommand(item);
+        };
 
         row.onmouseenter = () => {
             slashSelectedIndex = index;
@@ -283,35 +288,109 @@ function renderSlashMenuItems() {
 function updateSlashMenuSelection() {
     const el = ensureSlashMenuElement();
     if (!el) return;
-    const rows = el.querySelectorAll('.cursor-pointer');
+    const rows = el.querySelectorAll('.slash-menu-row');
     rows.forEach((r, idx) => {
         const isSelected = idx === slashSelectedIndex;
+        const titleEl = r.querySelector('.slash-item-title');
         if (isSelected) {
-            r.className = 'flex items-center justify-between px-2.5 py-2 rounded-lg cursor-pointer text-xs transition-colors bg-accent-subtle border border-accent/40 text-content-primary shadow-sm';
+            r.className = 'slash-menu-row flex items-center justify-between px-2.5 py-2 rounded-lg cursor-pointer text-xs transition-colors bg-accent-subtle border border-accent/40 text-content-primary shadow-sm';
+            if (titleEl) titleEl.className = 'slash-item-title truncate font-semibold text-xs text-content-primary';
             r.scrollIntoView({ block: 'nearest' });
         } else {
-            r.className = 'flex items-center justify-between px-2.5 py-2 rounded-lg cursor-pointer text-xs transition-colors text-content-secondary hover:bg-white/5 hover:text-content-primary border border-transparent';
+            r.className = 'slash-menu-row flex items-center justify-between px-2.5 py-2 rounded-lg cursor-pointer text-xs transition-colors text-content-secondary hover:bg-white/5 hover:text-content-primary border border-transparent';
+            if (titleEl) titleEl.className = 'slash-item-title truncate font-medium text-xs text-content-secondary';
         }
     });
 }
 
 function executeSlashCommand(item) {
     if (!item || !editorView) return;
+    const doc = editorView.state.doc;
     const currentPos = editorView.state.selection.main.head;
-    const line = editorView.state.doc.lineAt(slashTriggerPos);
     
-    // Check if line before slash has other non-whitespace text
-    const textBeforeSlashOnLine = line.text.slice(0, slashTriggerPos - line.from).trim();
-    const prefix = textBeforeSlashOnLine.length > 0 ? '\n' : '';
+    const from = Math.min(slashTriggerPos, currentPos);
+    const to = Math.max(slashTriggerPos, currentPos);
+    if (from < 0 || to > doc.length) {
+        closeSlashMenu();
+        return;
+    }
+
+    const line = doc.lineAt(from);
+    const textBeforeSlashOnLine = line.text.slice(0, from - line.from).trim();
+    const needsPrefixNewline = textBeforeSlashOnLine.length > 0;
+    const prefix = needsPrefixNewline ? '\n' : '';
     const insertText = prefix + item.template;
 
     closeSlashMenu();
+    slashDismissedPos = null;
+
+    // Smart cursor target inside the template
+    let cursorOffset = insertText.length;
+    if (item.id === 'h1' || item.id === 'h2') {
+        const hashMatch = item.template.match(/^#+\s*/);
+        if (hashMatch) {
+            cursorOffset = prefix.length + hashMatch[0].length;
+        }
+    } else if (item.id === 'mermaid') {
+        const flowMatch = insertText.indexOf('flowchart TD');
+        if (flowMatch !== -1) {
+            cursorOffset = flowMatch + 'flowchart TD\n    '.length;
+        }
+    } else if (item.id === 'code') {
+        const codeMatch = insertText.indexOf('console.log');
+        if (codeMatch !== -1) {
+            cursorOffset = codeMatch;
+        }
+    } else if (item.id === 'callout') {
+        const tipMatch = insertText.indexOf('Write an important tip');
+        if (tipMatch !== -1) {
+            cursorOffset = tipMatch;
+        }
+    } else if (item.id === 'task') {
+        const taskMatch = insertText.indexOf('Priority item 1');
+        if (taskMatch !== -1) {
+            cursorOffset = taskMatch;
+        }
+    }
 
     editorView.dispatch({
-        changes: { from: slashTriggerPos, to: currentPos, insert: insertText },
-        selection: { anchor: slashTriggerPos + insertText.length }
+        changes: { from, to, insert: insertText },
+        selection: { anchor: from + cursorOffset }
     });
     editorView.focus();
+}
+
+function isInsideCodeOrMath(doc, pos) {
+    const line = doc.lineAt(pos);
+    const textBeforeOnLine = line.text.slice(0, pos - line.from);
+
+    // Check inline code (odd number of backticks before cursor on current line)
+    const backticks = (textBeforeOnLine.match(/`/g) || []).length;
+    if (backticks % 2 === 1) return true;
+
+    // Scan backward to detect unclosed fenced code block (``` or ~~~)
+    const startLine = Math.max(1, line.number - 300);
+    let inFence = false;
+    for (let i = startLine; i < line.number; i++) {
+        const trimmed = doc.line(i).text.trim();
+        if (trimmed.startsWith('```') || trimmed.startsWith('~~~')) {
+            inFence = !inFence;
+        }
+    }
+    if (inFence) return true;
+    if (line.text.trim().startsWith('```') || line.text.trim().startsWith('~~~')) return true;
+
+    // Check display math block ($$)
+    let inMath = false;
+    for (let i = startLine; i < line.number; i++) {
+        const trimmed = doc.line(i).text.trim();
+        if (trimmed === '$$') {
+            inMath = !inMath;
+        }
+    }
+    if (inMath) return true;
+
+    return false;
 }
 
 // Parallel module preloader: fetch all CodeMirror 6 modules concurrently on script load
@@ -328,7 +407,7 @@ export async function setupEditor(container, initialContent, onChange) {
     if (!container) return null;
 
     const [
-        { EditorState, Compartment },
+        { EditorState, Compartment, Prec },
         { EditorView, keymap },
         { defaultKeymap },
         { basicSetup },
@@ -341,7 +420,7 @@ export async function setupEditor(container, initialContent, onChange) {
 
     const isDark = document.documentElement.classList.contains('dark');
 
-    // CodeMirror Slash Command Keyboard Interceptor
+    // CodeMirror Slash Command Keyboard Interceptor (Highest Precedence)
     const slashKeymap = [
         {
             key: 'ArrowDown',
@@ -381,6 +460,9 @@ export async function setupEditor(container, initialContent, onChange) {
             key: 'Escape',
             run: () => {
                 if (!isSlashMenuOpen) return false;
+                if (editorView) {
+                    slashDismissedPos = editorView.state.selection.main.head;
+                }
                 closeSlashMenu();
                 return true;
             }
@@ -403,11 +485,38 @@ export async function setupEditor(container, initialContent, onChange) {
                     cursorPosEl.textContent = `Ln ${line.number}, Col ${col}`;
                 }
 
+                // If user moved cursor away from dismissed pos or edited doc, reset dismiss flag
+                if (slashDismissedPos !== null && (update.docChanged || pos !== slashDismissedPos)) {
+                    slashDismissedPos = null;
+                }
+
+                // Do not trigger slash command during active multi-character text selections
+                if (!update.state.selection.main.empty) {
+                    if (isSlashMenuOpen) closeSlashMenu();
+                    return;
+                }
+
+                // Do not trigger inside code blocks, display math, or inline code
+                if (isInsideCodeOrMath(update.state.doc, pos)) {
+                    if (isSlashMenuOpen) closeSlashMenu();
+                    return;
+                }
+
+                // If user explicitly dismissed slash menu at this position, keep it closed
+                if (slashDismissedPos !== null && pos === slashDismissedPos) {
+                    return;
+                }
+
                 // Check for Slash Command trigger (/...)
+                // Case 1: Start of line or list item (e.g. "/" or "- /" or "  /")
+                // Case 2: Mid-line with at least 1 character query after slash (e.g. " /mer" or " /code")
                 const textBefore = line.text.slice(0, pos - line.from);
-                const slashMatch = textBefore.match(/(?:^|\s)\/([a-zA-Z0-9_-]*)$/);
-                if (slashMatch) {
-                    const query = slashMatch[1];
+                const startLineMatch = textBefore.match(/^(?:[\s\t]*|[-*+]\s+)\/([a-zA-Z0-9_-]*)$/);
+                const midLineMatch = textBefore.match(/(?:\s)\/([a-zA-Z0-9_-]+)$/);
+                const match = startLineMatch || midLineMatch;
+
+                if (match) {
+                    const query = match[1];
                     slashTriggerPos = pos - query.length - 1;
                     openSlashMenu(query, pos);
                 } else if (isSlashMenuOpen) {
@@ -426,7 +535,7 @@ export async function setupEditor(container, initialContent, onChange) {
                 basicSetup,
                 markdown(),
                 themeCompartment.of(isDark ? oneDarkTheme : []),
-                keymap.of([...slashKeymap, ...defaultKeymap]),
+                Prec.highest(keymap.of(slashKeymap)),
                 updateListener,
                 EditorView.theme({
                     "&": { height: "100%", backgroundColor: "transparent" },
@@ -451,6 +560,15 @@ export async function setupEditor(container, initialContent, onChange) {
         }),
         parent: container
     });
+
+    // Close slash menu on scroller scroll
+    if (editorView.scrollDOM) {
+        editorView.scrollDOM.addEventListener('scroll', () => {
+            if (isSlashMenuOpen) {
+                closeSlashMenu();
+            }
+        }, { passive: true });
+    }
 
     // Close slash menu on blur or outer click
     document.addEventListener('click', (e) => {
@@ -634,6 +752,52 @@ export function applyFormatting(formatType) {
         case 'italic':
             toggleItalic('italic text');
             return;
+        case 'underline': {
+            const openTag = '<u>';
+            const closeTag = '</u>';
+            const hasSurrounding = from >= 3 &&
+                state.sliceDoc(from - 3, from) === openTag &&
+                state.sliceDoc(to, to + 4) === closeTag;
+
+            if (hasSurrounding) {
+                editorView.dispatch({
+                    changes: [
+                        { from: from - 3, to: from, insert: '' },
+                        { from: to, to: to + 4, insert: '' }
+                    ],
+                    selection: { anchor: from - 3, head: to - 3 }
+                });
+                editorView.focus();
+                return;
+            }
+
+            if (selected) {
+                if (selected.startsWith(openTag) && selected.endsWith(closeTag)) {
+                    const unwrapped = selected.slice(3, -4);
+                    editorView.dispatch({
+                        changes: { from, to, insert: unwrapped },
+                        selection: { anchor: from, head: from + unwrapped.length }
+                    });
+                    editorView.focus();
+                    return;
+                }
+                const wrapped = `<u>${selected}</u>`;
+                editorView.dispatch({
+                    changes: { from, to, insert: wrapped },
+                    selection: { anchor: from + 3, head: to + 3 }
+                });
+                editorView.focus();
+                return;
+            }
+
+            const inserted = '<u>underlined text</u>';
+            editorView.dispatch({
+                changes: { from, to, insert: inserted },
+                selection: { anchor: from + 3, head: from + 3 + 'underlined text'.length }
+            });
+            editorView.focus();
+            return;
+        }
         case 'strike':
             toggleInline('~~', 'strikethrough');
             return;

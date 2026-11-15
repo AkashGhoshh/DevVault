@@ -444,8 +444,9 @@ export async function renderPreview(rawContent, previewContainer) {
             const renderedMermaids = previewContainer.querySelectorAll('.mermaid svg');
             renderedMermaids.forEach(svg => {
                 svg.classList.add('cursor-zoom-in', 'hover:opacity-90', 'transition-opacity');
-                svg.addEventListener('click', () => {
-                    import('./modals.js?v=3.5').then(m => m.openDiagramModal(svg));
+                svg.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    import('./modals.js?v=3.5').then(m => m.openDiagramModal(svg.outerHTML || svg));
                 });
             });
         } catch (e) {

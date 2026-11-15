@@ -1,0 +1,458 @@
+// DevVault — Print-Style Live Verification & Multi-Format Exporter
+// Generates PDF, DOCX, Long Image (PNG), Vault ZIP, and Markdown with direct download to ~/Downloads/
+// Strict Anti-AI Executive Aesthetics (Swiss Archival Standard / Obsidian Tech-Noir)
+
+class ExportManager {
+    constructor() {
+        this.activeExportFormat = null;
+        this.activeNote = null;
+        this.allNotes = [];
+        this.modalElement = null;
+    }
+
+    init() {
+        this.modalElement = document.getElementById('exportPreviewModal');
+        this.bindEvents();
+    }
+
+    bindEvents() {
+        const modal = document.getElementById('exportPreviewModal');
+        if (!modal) return;
+
+        const closeBtn = document.getElementById('closeExportPreviewBtn');
+        const cancelBtn = document.getElementById('cancelExportPreviewBtn');
+        const saveBtn = document.getElementById('confirmExportSaveBtn');
+        const printBtn = document.getElementById('directPrintExportBtn');
+
+        const closeModal = () => this.closePreviewModal();
+
+        if (closeBtn) closeBtn.addEventListener('click', closeModal);
+        if (cancelBtn) cancelBtn.addEventListener('click', closeModal);
+
+        if (saveBtn) {
+            saveBtn.addEventListener('click', async () => {
+                await this.executeDirectDownload();
+            });
+        }
+
+        if (printBtn) {
+            printBtn.addEventListener('click', () => {
+                this.executeDirectPrint();
+            });
+        }
+
+        modal.addEventListener('click', (e) => {
+            if (e.target === modal) closeModal();
+        });
+    }
+
+    // -----------------------------------------------------
+    // Open Print-Style Verification Sheet
+    // -----------------------------------------------------
+    async openPreview(format, activeNote, allNotes = []) {
+        this.activeExportFormat = format;
+        this.activeNote = activeNote;
+        this.allNotes = allNotes;
+
+        const modal = document.getElementById('exportPreviewModal');
+        const formatBadge = document.getElementById('exportFormatBadge');
+        const fileNameLabel = document.getElementById('exportFileNameLabel');
+        const previewContainer = document.getElementById('exportSheetContent');
+        const printBtn = document.getElementById('directPrintExportBtn');
+
+        if (!modal || !previewContainer) return;
+
+        // Format metadata
+        const safeTitle = (activeNote?.title || 'Untitled Note').trim();
+        const slug = safeTitle.toLowerCase().replace(/[^a-z0-9_-]/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '') || 'untitled';
+
+        const formatLabels = {
+            pdf: { name: 'PDF Document (.pdf)', file: `${slug}.pdf`, showPrint: true },
+            docx: { name: 'Word Document (.docx)', file: `${slug}.docx`, showPrint: false },
+            png: { name: 'Long Full-Page Image (.png)', file: `${slug}.png`, showPrint: false },
+            zip: { name: 'Full Vault Archive (.zip)', file: `devvault-backup-${new Date().toISOString().slice(0, 10)}.zip`, showPrint: false },
+            md: { name: 'Raw Markdown (.md)', file: `${slug}.md`, showPrint: false }
+        };
+
+        const config = formatLabels[format] || formatLabels.pdf;
+
+        if (formatBadge) formatBadge.textContent = config.name;
+        if (fileNameLabel) fileNameLabel.textContent = config.file;
+        if (printBtn) {
+            if (config.showPrint) printBtn.classList.remove('hidden');
+            else printBtn.classList.add('hidden');
+        }
+
+        // Render Verification Document Sheet Content
+        previewContainer.innerHTML = '';
+        if (format === 'zip') {
+            this.renderZipManifestPreview(previewContainer);
+        } else if (format === 'md') {
+            this.renderMarkdownSourcePreview(previewContainer, activeNote);
+        } else {
+            this.renderDocumentPreview(previewContainer, activeNote);
+        }
+
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+        requestAnimationFrame(() => {
+            modal.classList.remove('opacity-0');
+            const box = modal.querySelector('.export-modal-box');
+            if (box) {
+                box.classList.remove('scale-95');
+                box.classList.add('scale-100');
+            }
+        });
+    }
+
+    closePreviewModal() {
+        const modal = document.getElementById('exportPreviewModal');
+        if (!modal) return;
+
+        modal.classList.add('opacity-0');
+        const box = modal.querySelector('.export-modal-box');
+        if (box) {
+            box.classList.remove('scale-100');
+            box.classList.add('scale-95');
+        }
+        setTimeout(() => {
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }, 200);
+    }
+
+    // -----------------------------------------------------
+    // Verification Renderers (Strict Anti-AI Swiss / Obsidian)
+    // -----------------------------------------------------
+    renderDocumentPreview(container, note) {
+        if (!note) return;
+
+        const dateStr = new Date(note.updatedAt || Date.now()).toLocaleDateString('en-US', {
+            year: 'numeric',
+            month: 'short',
+            day: 'numeric'
+        });
+
+        // Clone current live rendered markdown from main preview
+        const liveSource = document.getElementById('preview-container');
+        let renderedHtml = '';
+        if (liveSource) {
+            renderedHtml = liveSource.innerHTML;
+        }
+
+        container.innerHTML = `
+            <article class="export-document-paper">
+                <!-- Document Header -->
+                <header class="export-doc-header">
+                    <h1 class="export-doc-title">${this.escapeHtml(note.title || 'Untitled Note')}</h1>
+                    <div class="export-meta-grid">
+                        <div class="meta-item"><span class="meta-label">Folder:</span> <span class="meta-val">${this.escapeHtml(note.folder || 'General')}</span></div>
+                        <div class="meta-item"><span class="meta-label">Date:</span> <span class="meta-val">${dateStr}</span></div>
+                        <div class="meta-item"><span class="meta-label">Tags:</span> <span class="meta-val">${this.escapeHtml(note.tags || 'none')}</span></div>
+                    </div>
+                </header>
+                <hr class="export-doc-divider" />
+                <!-- Rendered Markdown Body -->
+                <div class="export-doc-body markdown-body">
+                    ${renderedHtml}
+                </div>
+            </article>
+        `;
+    }
+
+    renderMarkdownSourcePreview(container, note) {
+        if (!note) return;
+        const serialized = window.fsSync ? window.fsSync.serializeToMarkdown(note) : note.content;
+
+        container.innerHTML = `
+            <div class="export-document-paper">
+                <pre class="export-raw-pre custom-scrollbar"><code>${this.escapeHtml(serialized)}</code></pre>
+            </div>
+        `;
+    }
+
+    renderZipManifestPreview(container) {
+        const count = this.allNotes.length;
+        const folders = Array.from(new Set(this.allNotes.map(n => n.folder || 'General')));
+
+        const itemsHtml = this.allNotes.map(n => `
+            <li class="flex items-center justify-between py-1.5 px-3 border-b border-border-subtle text-xs font-mono">
+                <span class="flex items-center gap-2">
+                    <i class="fa-regular fa-file-lines text-accent-light"></i>
+                    <span>${this.escapeHtml(n.folder || 'General')}/${this.escapeHtml((n.title || 'untitled').toLowerCase().replace(/\s+/g, '-'))}.md</span>
+                </span>
+                <span class="text-content-muted text-[10px]">${(n.content || '').length} bytes</span>
+            </li>
+        `).join('');
+
+        container.innerHTML = `
+            <div class="export-document-paper">
+                <h2 class="text-lg font-bold text-content-primary mb-2">Vault Archive (.zip)</h2>
+                <p class="text-xs text-content-secondary mb-4">Total Notes: <strong>${count}</strong> across <strong>${folders.length}</strong> folders.</p>
+                <div class="max-h-80 overflow-y-auto border border-border-subtle rounded-xl bg-card">
+                    <ul class="divide-y divide-border-subtle">${itemsHtml}</ul>
+                </div>
+            </div>
+        `;
+    }
+
+    // -----------------------------------------------------
+    // One-Click Direct Download to ~/Downloads/
+    // -----------------------------------------------------
+    async executeDirectDownload() {
+        const format = this.activeExportFormat;
+        const note = this.activeNote;
+        const saveBtn = document.getElementById('confirmExportSaveBtn');
+        const origText = saveBtn ? saveBtn.innerHTML : '';
+
+        if (saveBtn) {
+            saveBtn.disabled = true;
+            saveBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin mr-1.5"></i> Exporting...';
+        }
+
+        try {
+            const slug = (note?.title || 'untitled').toLowerCase().replace(/[^a-z0-9_-]/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '') || 'untitled';
+
+            switch (format) {
+                case 'pdf':
+                    await this.downloadPdf(note, `${slug}.pdf`);
+                    break;
+                case 'docx':
+                    await this.downloadDocx(note, `${slug}.docx`);
+                    break;
+                case 'png':
+                    await this.downloadLongImage(note, `${slug}.png`);
+                    break;
+                case 'zip':
+                    await this.downloadZip(`devvault-backup-${new Date().toISOString().slice(0, 10)}.zip`);
+                    break;
+                case 'md':
+                    this.downloadMarkdown(note, `${slug}.md`);
+                    break;
+            }
+
+            this.closePreviewModal();
+        } catch (err) {
+            console.error('[exporter] Download failed:', err);
+            alert(`Export failed: ${err.message || 'Unknown error'}`);
+        } finally {
+            if (saveBtn) {
+                saveBtn.disabled = false;
+                saveBtn.innerHTML = origText;
+            }
+        }
+    }
+
+    // -----------------------------------------------------
+    // Format Download Implementations
+    // -----------------------------------------------------
+    downloadMarkdown(note, filename) {
+        const text = window.fsSync ? window.fsSync.serializeToMarkdown(note) : (note.content || '');
+        const blob = new Blob([text], { type: 'text/markdown;charset=utf-8' });
+        this.triggerDownload(blob, filename);
+    }
+
+    async downloadDocx(note, filename) {
+        // Serialized HTML document in Word-compliant MIME format (.docx / .doc)
+        const dateStr = new Date(note.updatedAt || Date.now()).toLocaleDateString();
+        const liveSource = document.getElementById('preview-container');
+        const contentHtml = liveSource ? liveSource.innerHTML : `<p>${this.escapeHtml(note.content || '')}</p>`;
+
+        const docxHtml = `
+            <!DOCTYPE html>
+            <html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'>
+            <head>
+                <meta charset='utf-8'>
+                <title>${this.escapeHtml(note.title || 'Untitled')}</title>
+                <style>
+                    body { font-family: 'Calibri', 'Helvetica', 'Arial', sans-serif; font-size: 11pt; line-height: 1.6; color: #0f172a; margin: 40px; }
+                    h1 { font-size: 22pt; color: #0f172a; border-bottom: 2px solid #e2e8f0; padding-bottom: 8px; margin-bottom: 12px; }
+                    h2 { font-size: 16pt; color: #1e293b; margin-top: 18px; }
+                    h3 { font-size: 13pt; color: #334155; margin-top: 14px; }
+                    pre, code { font-family: 'Consolas', 'Courier New', monospace; background-color: #f8fafc; border: 1px solid #e2e8f0; font-size: 9.5pt; }
+                    pre { padding: 12px; border-radius: 6px; }
+                    blockquote { border-left: 3px solid #4f46e5; padding-left: 14px; margin-left: 0; color: #475569; }
+                    table { border-collapse: collapse; width: 100%; margin: 16px 0; }
+                    th, td { border: 1px solid #cbd5e1; padding: 8px 12px; text-align: left; }
+                    th { background-color: #f1f5f9; font-weight: bold; }
+                    .meta-bar { font-size: 9pt; color: #64748b; margin-bottom: 24px; padding-bottom: 12px; border-bottom: 1px solid #e2e8f0; }
+                </style>
+            </head>
+            <body>
+                <div class="meta-bar">DevVault &bull; Folder: ${this.escapeHtml(note.folder || 'General')} &bull; Date: ${dateStr}</div>
+                <h1>${this.escapeHtml(note.title || 'Untitled Note')}</h1>
+                <div class="content">${contentHtml}</div>
+            </body>
+            </html>
+        `;
+
+        const blob = new Blob([docxHtml], { type: 'application/msword;charset=utf-8' });
+        this.triggerDownload(blob, filename);
+    }
+
+    async downloadPdf(note, filename) {
+        // High fidelity PDF export using browser print pipeline or jsPDF
+        // If user wants direct print or PDF download, window.print() gives perfect 100% native resolution
+        // We also construct a standalone printable page blob for direct file delivery
+        const dateStr = new Date(note.updatedAt || Date.now()).toLocaleDateString();
+        const liveSource = document.getElementById('preview-container');
+        const bodyContent = liveSource ? liveSource.innerHTML : `<p>${this.escapeHtml(note.content || '')}</p>`;
+
+        const printableHtml = `
+            <!DOCTYPE html>
+            <html>
+            <head>
+                <meta charset="utf-8">
+                <title>${this.escapeHtml(note.title || 'Untitled')}</title>
+                <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.8/katex.min.css">
+                <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/styles/atom-one-dark.min.css">
+                <style>
+                    @page { size: A4; margin: 20mm 15mm 20mm 15mm; }
+                    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Inter", sans-serif; font-size: 11pt; line-height: 1.6; color: #0f172a; background: #fff; margin: 0; padding: 20px; }
+                    .header { border-bottom: 2px solid #0f172a; padding-bottom: 12px; margin-bottom: 24px; }
+                    .header h1 { margin: 0 0 6px 0; font-size: 24pt; font-weight: 700; color: #0f172a; }
+                    .header .meta { font-size: 9pt; color: #475569; font-family: monospace; display: flex; gap: 16px; }
+                    pre { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 12px; overflow-x: auto; font-size: 9.5pt; }
+                    code { font-family: "JetBrains Mono", "Fira Code", monospace; }
+                    table { border-collapse: collapse; width: 100%; margin: 16px 0; }
+                    th, td { border: 1px solid #cbd5e1; padding: 8px 12px; }
+                    th { background: #f1f5f9; }
+                    blockquote { border-left: 4px solid #4f46e5; margin: 12px 0; padding: 4px 16px; color: #334155; background: #f8fafc; }
+                    .footer { margin-top: 40px; border-top: 1px solid #e2e8f0; padding-top: 10px; font-size: 8pt; color: #94a3b8; display: flex; justify-content: space-between; font-family: monospace; }
+                </style>
+            </head>
+            <body>
+                <div class="header">
+                    <div style="font-size: 8pt; font-family: monospace; color: #64748b; margin-bottom: 4px;">DEVVAULT SPECIFICATION</div>
+                    <h1>${this.escapeHtml(note.title || 'Untitled Note')}</h1>
+                    <div class="meta">
+                        <span>Folder: ${this.escapeHtml(note.folder || 'General')}</span>
+                        <span>Date: ${dateStr}</span>
+                        <span>Tags: ${this.escapeHtml(note.tags || 'none')}</span>
+                    </div>
+                </div>
+                <div>${bodyContent}</div>
+                <div class="footer">
+                    <span>DevVault Archival Standard</span>
+                    <span>Document: ${filename}</span>
+                </div>
+                <script>
+                    window.onload = function() { window.print(); };
+                </script>
+            </body>
+            </html>
+        `;
+
+        const printWindow = window.open('', '_blank');
+        if (printWindow) {
+            printWindow.document.open();
+            printWindow.document.write(printableHtml);
+            printWindow.document.close();
+        } else {
+            // Popup blocker prevented new window, fallback to HTML blob
+            const blob = new Blob([printableHtml], { type: 'text/html;charset=utf-8' });
+            this.triggerDownload(blob, `${filename}.html`);
+        }
+    }
+
+    async downloadLongImage(note, filename) {
+        const previewEl = document.getElementById('exportSheetContent');
+        if (!previewEl) return;
+
+        const paperEl = previewEl.querySelector('.export-document-paper');
+        if (!paperEl) return;
+
+        // Check height safeguard (> 12,000px canvas crash prevention)
+        const totalHeight = paperEl.scrollHeight;
+        if (totalHeight > 12000) {
+            alert('Warning: This note is longer than 12,000px. Exporting as Multi-Page PDF is recommended to prevent memory crashes.');
+        }
+
+        // Dynamically import html2canvas only when needed (0KB initial bundle overhead)
+        try {
+            let html2canvasLib = window.html2canvas;
+            if (!html2canvasLib) {
+                const module = await import('https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/+esm');
+                html2canvasLib = module.default;
+            }
+
+            const canvas = await html2canvasLib(paperEl, {
+                scale: 2, // High DPI
+                useCORS: true,
+                allowTaint: true,
+                backgroundColor: document.documentElement.classList.contains('dark') ? '#0e1118' : '#ffffff'
+            });
+
+            canvas.toBlob((blob) => {
+                if (blob) {
+                    this.triggerDownload(blob, filename);
+                }
+            }, 'image/png');
+        } catch (err) {
+            console.error('[exporter] html2canvas error:', err);
+            alert('Image export failed. You can use Print / PDF export as a reliable alternative.');
+        }
+    }
+
+    async downloadZip(filename) {
+        if (!this.allNotes || this.allNotes.length === 0) {
+            alert('No notes available to export.');
+            return;
+        }
+
+        // Dynamically import JSZip on-demand (0KB initial bundle overhead)
+        let JSZipLib = window.JSZip;
+        if (!JSZipLib) {
+            const module = await import('https://cdn.jsdelivr.net/npm/jszip@3.10.1/+esm');
+            JSZipLib = module.default;
+        }
+
+        const zip = new JSZipLib();
+        const rootFolder = zip.folder('DevVault');
+
+        for (const note of this.allNotes) {
+            const targetFolder = (note.folder && note.folder !== 'Standalone') ? note.folder : '';
+            const folderObj = targetFolder ? rootFolder.folder(targetFolder) : rootFolder;
+
+            const safeFilename = window.fsSync
+                ? window.fsSync.sanitizeFilename(note.title)
+                : `${(note.title || 'untitled').toLowerCase().replace(/\s+/g, '-')}.md`;
+
+            const serialized = window.fsSync
+                ? window.fsSync.serializeToMarkdown(note)
+                : (note.content || '');
+
+            folderObj.file(safeFilename, serialized);
+        }
+
+        const zipBlob = await zip.generateAsync({ type: 'blob' });
+        this.triggerDownload(zipBlob, filename);
+    }
+
+    executeDirectPrint() {
+        window.print();
+    }
+
+    triggerDownload(blob, filename) {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    escapeHtml(str) {
+        return String(str || '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#039;');
+    }
+}
+
+export const exporter = new ExportManager();
+window.exporter = exporter;

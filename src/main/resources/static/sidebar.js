@@ -15,6 +15,12 @@ export function initSidebar(cbs = {}) {
         newBtn.addEventListener('click', () => callbacks.onNewNote(null));
     }
 
+    // 1b. Quick Add Note Button next to 'Your Notes' header
+    const quickAddBtn = document.getElementById('quickAddNoteBtn');
+    if (quickAddBtn && callbacks.onNewNote) {
+        quickAddBtn.addEventListener('click', () => callbacks.onNewNote(''));
+    }
+
     // 2. New Folder Button
     const newFolderBtn = document.getElementById('newFolderBtn');
     if (newFolderBtn && callbacks.onNewFolder) {
@@ -360,20 +366,27 @@ export function renderSidebar(notes = [], currentNoteId = null, query = searchQu
         listEl.appendChild(separator);
     }
 
-    // 1. Separate Standalone Notes from Folder Notes
-    const standaloneNotes = filtered.filter(n => !n.folder || n.folder.trim() === '' || n.folder.trim() === 'Standalone');
-    standaloneNotes.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    // 1. Separate Root/Vault Notes from Subfolder Notes
+    const rootNotes = filtered.filter(n => {
+        const f = (n.folder || '').trim().toLowerCase();
+        return !f || f === 'standalone' || f === 'general';
+    });
+    rootNotes.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
 
-    const folderNotes = filtered.filter(n => n.folder && n.folder.trim() !== '' && n.folder.trim() !== 'Standalone');
+    const folderNotes = filtered.filter(n => {
+        const f = (n.folder || '').trim().toLowerCase();
+        return f && f !== 'standalone' && f !== 'general';
+    });
 
-    // Group Folder Notes by Folder
+    // Group Subfolder Notes by Folder
     const folderMap = new Map();
-    folderMap.set('General', []);
 
     if (Array.isArray(knownFolders)) {
         knownFolders.forEach(f => {
-            if (f && f.trim() && f.trim() !== 'Standalone') {
-                folderMap.set(f.trim(), []);
+            const clean = (f || '').trim();
+            const lower = clean.toLowerCase();
+            if (clean && lower !== 'standalone' && lower !== 'general') {
+                folderMap.set(clean, []);
             }
         });
     }
@@ -387,245 +400,213 @@ export function renderSidebar(notes = [], currentNoteId = null, query = searchQu
     });
 
     // -----------------------------------------------------
-    // B. Render Folders Section
+    // B. Render Subfolders Section (Only if subfolders exist)
     // -----------------------------------------------------
-    const foldersSection = document.createElement('div');
-    foldersSection.className = 'mb-2';
+    if (folderMap.size > 0) {
+        const foldersSection = document.createElement('div');
+        foldersSection.className = 'mb-2';
 
-    const foldersHeader = document.createElement('div');
-    foldersHeader.className = 'px-2 pt-1 pb-1 text-[10px] font-bold text-content-muted uppercase tracking-wider flex items-center justify-between select-none';
-    foldersHeader.innerHTML = `
-        <span class="flex items-center gap-1.5">
-            <i class="fa-regular fa-folder text-[9px] text-accent-light"></i>
-            <span>Folders</span>
-        </span>
-        <button class="add-folder-quick-btn p-1 hover:text-accent-light transition-colors text-content-muted text-[10px]" title="Create New Folder">
-            <i class="fa-solid fa-folder-plus"></i>
-        </button>
-    `;
-    const addFolderQuickBtn = foldersHeader.querySelector('.add-folder-quick-btn');
-    if (addFolderQuickBtn) {
-        addFolderQuickBtn.onclick = (e) => {
-            e.stopPropagation();
-            if (callbacks.onNewFolder) callbacks.onNewFolder();
-        };
-    }
-    foldersSection.appendChild(foldersHeader);
-
-    // Sort folders: 'General' first, then alphabetical
-    const sortedFolders = Array.from(folderMap.keys()).sort((a, b) => {
-        if (a === 'General') return -1;
-        if (b === 'General') return 1;
-        return a.localeCompare(b);
-    });
-
-    sortedFolders.forEach(folderName => {
-        const currentFolderNotes = folderMap.get(folderName) || [];
-        currentFolderNotes.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
-
-        // When actively searching, always auto-expand folders that contain matching notes
-        const isCollapsed = isSearching ? false : collapsedFolders.has(folderName);
-
-        const folderContainer = document.createElement('div');
-        folderContainer.className = 'flex flex-col mb-1';
-
-        // Folder Header
-        const folderHeader = document.createElement('div');
-        folderHeader.className = 'group flex items-center justify-between px-2 py-1.5 rounded-lg cursor-pointer hover:bg-white/5 transition-colors text-xs select-none';
-
-        const leftFolder = document.createElement('div');
-        leftFolder.className = 'flex items-center gap-2 overflow-hidden flex-1 min-w-0';
-
-        // Chevron
-        const chevronIcon = document.createElement('i');
-        chevronIcon.className = `fa-solid fa-chevron-right text-[9px] w-3 text-center transition-transform duration-150 ${
-            isCollapsed ? 'text-content-muted' : 'rotate-90 text-accent-light'
-        }`;
-
-        // Folder Icon
-        const folderIcon = document.createElement('i');
-        folderIcon.className = `${
-            isCollapsed ? 'fa-solid fa-folder text-content-muted' : 'fa-solid fa-folder-open text-accent-light'
-        } text-xs transition-colors`;
-
-        // Folder Title
-        const titleSpan = document.createElement('span');
-        titleSpan.className = 'font-medium text-content-primary text-xs truncate';
-        titleSpan.textContent = folderName;
-
-        // Note Count Badge
-        const countBadge = document.createElement('span');
-        countBadge.className = 'text-[10px] text-content-muted font-mono px-1.5 py-0.2 rounded-full bg-card border border-border-subtle ml-0.5';
-        countBadge.textContent = `${currentFolderNotes.length}`;
-
-        leftFolder.appendChild(chevronIcon);
-        leftFolder.appendChild(folderIcon);
-        leftFolder.appendChild(titleSpan);
-        leftFolder.appendChild(countBadge);
-
-        // Right folder actions: + Note in this folder & Delete empty folder
-        const rightFolder = document.createElement('div');
-        rightFolder.className = 'flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity';
-
-        const addNoteBtn = document.createElement('button');
-        addNoteBtn.className = 'p-1 text-content-muted hover:text-accent-light transition-colors';
-        addNoteBtn.title = `Add note in "${folderName}"`;
-        addNoteBtn.innerHTML = '<i class="fa-solid fa-plus text-[10px]"></i>';
-        addNoteBtn.onclick = (e) => {
-            e.stopPropagation();
-            if (callbacks.onNewNote) {
-                callbacks.onNewNote(folderName);
-            }
-        };
-        rightFolder.appendChild(addNoteBtn);
-
-        // Delete button for empty non-General custom folders
-        if (currentFolderNotes.length === 0 && folderName !== 'General') {
-            const delFolderBtn = document.createElement('button');
-            delFolderBtn.className = 'p-1 text-content-muted hover:text-rose-400 transition-colors';
-            delFolderBtn.title = `Delete empty folder "${folderName}"`;
-            delFolderBtn.innerHTML = '<i class="fa-solid fa-trash text-[9px]"></i>';
-            delFolderBtn.onclick = (e) => {
+        const foldersHeader = document.createElement('div');
+        foldersHeader.className = 'px-2 pt-1 pb-1 text-[10px] font-bold text-content-muted uppercase tracking-wider flex items-center justify-between select-none';
+        foldersHeader.innerHTML = `
+            <span class="flex items-center gap-1.5">
+                <i class="fa-regular fa-folder text-[9px] text-accent-light"></i>
+                <span>Folders</span>
+            </span>
+            <button class="add-folder-quick-btn p-1 hover:text-accent-light transition-colors text-content-muted text-[10px]" title="Create New Folder">
+                <i class="fa-solid fa-folder-plus"></i>
+            </button>
+        `;
+        const addFolderQuickBtn = foldersHeader.querySelector('.add-folder-quick-btn');
+        if (addFolderQuickBtn) {
+            addFolderQuickBtn.onclick = (e) => {
                 e.stopPropagation();
-                if (callbacks.onDeleteFolder) {
-                    callbacks.onDeleteFolder(folderName);
+                if (callbacks.onNewFolder) callbacks.onNewFolder();
+            };
+        }
+        foldersSection.appendChild(foldersHeader);
+
+        const sortedFolders = Array.from(folderMap.keys()).sort((a, b) => a.localeCompare(b));
+
+        sortedFolders.forEach(folderName => {
+            const currentFolderNotes = folderMap.get(folderName) || [];
+            currentFolderNotes.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+
+            // Default to open/expanded so notes are immediately visible
+            const isCollapsed = isSearching ? false : collapsedFolders.has(folderName);
+
+            const folderContainer = document.createElement('div');
+            folderContainer.className = 'flex flex-col mb-1';
+
+            // Folder Header
+            const folderHeader = document.createElement('div');
+            folderHeader.className = 'group flex items-center justify-between px-2 py-1.5 rounded-lg cursor-pointer hover:bg-white/5 transition-colors text-xs select-none';
+
+            const leftFolder = document.createElement('div');
+            leftFolder.className = 'flex items-center gap-2 overflow-hidden flex-1 min-w-0';
+
+            const chevronIcon = document.createElement('i');
+            chevronIcon.className = `fa-solid fa-chevron-right text-[9px] w-3 text-center transition-transform duration-150 ${
+                isCollapsed ? 'text-content-muted' : 'rotate-90 text-accent-light'
+            }`;
+
+            const folderIcon = document.createElement('i');
+            folderIcon.className = `${
+                isCollapsed ? 'fa-solid fa-folder text-content-muted' : 'fa-solid fa-folder-open text-accent-light'
+            } text-xs transition-colors`;
+
+            const titleSpan = document.createElement('span');
+            titleSpan.className = 'font-medium text-content-primary text-xs truncate';
+            titleSpan.textContent = folderName;
+
+            const countBadge = document.createElement('span');
+            countBadge.className = 'text-[10px] text-content-muted font-mono px-1.5 py-0.2 rounded-full bg-card border border-border-subtle ml-0.5';
+            countBadge.textContent = `${currentFolderNotes.length}`;
+
+            leftFolder.appendChild(chevronIcon);
+            leftFolder.appendChild(folderIcon);
+            leftFolder.appendChild(titleSpan);
+            leftFolder.appendChild(countBadge);
+
+            const rightFolder = document.createElement('div');
+            rightFolder.className = 'flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity';
+
+            const addNoteBtn = document.createElement('button');
+            addNoteBtn.className = 'p-1 text-content-muted hover:text-accent-light transition-colors';
+            addNoteBtn.title = `Add note in "${folderName}"`;
+            addNoteBtn.innerHTML = '<i class="fa-solid fa-plus text-[10px]"></i>';
+            addNoteBtn.onclick = (e) => {
+                e.stopPropagation();
+                if (callbacks.onNewNote) {
+                    callbacks.onNewNote(folderName);
                 }
             };
-            rightFolder.appendChild(delFolderBtn);
-        }
-
-        folderHeader.appendChild(leftFolder);
-        folderHeader.appendChild(rightFolder);
-
-        // Drag & Drop target on folder header
-        folderHeader.dataset.dropFolder = folderName;
-        folderHeader.addEventListener('dragover', (e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            e.dataTransfer.dropEffect = 'move';
-            folderHeader.classList.add('drop-target-active');
-        });
-        folderHeader.addEventListener('dragenter', (e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            folderHeader.classList.add('drop-target-active');
-        });
-        folderHeader.addEventListener('dragleave', (e) => {
-            if (!folderHeader.contains(e.relatedTarget)) {
-                folderHeader.classList.remove('drop-target-active');
-            }
-        });
-        folderHeader.addEventListener('drop', (e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            folderHeader.classList.remove('drop-target-active');
-            const noteId = e.dataTransfer.getData('text/plain');
-            if (noteId && callbacks.onMoveNoteToFolder) {
-                callbacks.onMoveNoteToFolder(noteId, folderName);
-            }
-        });
-
-        // Toggle collapse on header click
-        folderHeader.onclick = () => {
-            if (collapsedFolders.has(folderName)) {
-                collapsedFolders.delete(folderName);
-            } else {
-                collapsedFolders.add(folderName);
-            }
-            renderSidebar(notes, currentNoteId, query, knownFolders);
-        };
-
-        folderContainer.appendChild(folderHeader);
-
-        // Notes list within folder (when not collapsed)
-        if (!isCollapsed) {
-            const folderNotesContainer = document.createElement('div');
-            folderNotesContainer.className = 'pl-3 mt-0.5 border-l border-border-subtle ml-2.5 flex flex-col gap-0.5';
+            rightFolder.appendChild(addNoteBtn);
 
             if (currentFolderNotes.length === 0) {
-                const emptyFolderEl = document.createElement('div');
-                emptyFolderEl.className = 'py-1 px-2 text-[11px] text-content-muted italic';
-                emptyFolderEl.textContent = 'Empty folder (click + to add note)';
-                folderNotesContainer.appendChild(emptyFolderEl);
-            } else {
-                currentFolderNotes.forEach(note => {
-                    folderNotesContainer.appendChild(createNoteItemElement(note, currentNoteId, false));
-                });
+                const delFolderBtn = document.createElement('button');
+                delFolderBtn.className = 'p-1 text-content-muted hover:text-rose-400 transition-colors';
+                delFolderBtn.title = `Delete empty folder "${folderName}"`;
+                delFolderBtn.innerHTML = '<i class="fa-solid fa-trash text-[9px]"></i>';
+                delFolderBtn.onclick = (e) => {
+                    e.stopPropagation();
+                    if (callbacks.onDeleteFolder) {
+                        callbacks.onDeleteFolder(folderName);
+                    }
+                };
+                rightFolder.appendChild(delFolderBtn);
             }
 
-            folderContainer.appendChild(folderNotesContainer);
-        }
+            folderHeader.appendChild(leftFolder);
+            folderHeader.appendChild(rightFolder);
 
-        foldersSection.appendChild(folderContainer);
-    });
+            // Drag & Drop onto folder
+            folderHeader.dataset.dropFolder = folderName;
+            folderHeader.addEventListener('dragover', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                e.dataTransfer.dropEffect = 'move';
+                folderHeader.classList.add('drop-target-active');
+            });
+            folderHeader.addEventListener('dragenter', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                folderHeader.classList.add('drop-target-active');
+            });
+            folderHeader.addEventListener('dragleave', (e) => {
+                if (!folderHeader.contains(e.relatedTarget)) {
+                    folderHeader.classList.remove('drop-target-active');
+                }
+            });
+            folderHeader.addEventListener('drop', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                folderHeader.classList.remove('drop-target-active');
+                const noteId = e.dataTransfer.getData('text/plain');
+                if (noteId && callbacks.onMoveNoteToFolder) {
+                    callbacks.onMoveNoteToFolder(noteId, folderName);
+                }
+            });
 
-    listEl.appendChild(foldersSection);
+            folderHeader.onclick = () => {
+                if (collapsedFolders.has(folderName)) {
+                    collapsedFolders.delete(folderName);
+                } else {
+                    collapsedFolders.add(folderName);
+                }
+                renderSidebar(notes, currentNoteId, query, knownFolders);
+            };
 
-    // -----------------------------------------------------
-    // C. Render Standalone Files Section
-    // -----------------------------------------------------
-    const standaloneSection = document.createElement('div');
-    standaloneSection.className = 'mt-2 border-t border-border-subtle pt-2 rounded-lg transition-colors';
+            folderContainer.appendChild(folderHeader);
 
-    // Drag & Drop target on Standalone Files Section
-    standaloneSection.dataset.dropFolder = 'Standalone';
-    standaloneSection.addEventListener('dragover', (e) => {
-        e.preventDefault();
-        e.dataTransfer.dropEffect = 'move';
-        standaloneSection.classList.add('drop-target-active');
-    });
-    standaloneSection.addEventListener('dragenter', (e) => {
-        e.preventDefault();
-        standaloneSection.classList.add('drop-target-active');
-    });
-    standaloneSection.addEventListener('dragleave', (e) => {
-        if (!standaloneSection.contains(e.relatedTarget)) {
-            standaloneSection.classList.remove('drop-target-active');
-        }
-    });
-    standaloneSection.addEventListener('drop', (e) => {
-        e.preventDefault();
-        standaloneSection.classList.remove('drop-target-active');
-        const noteId = e.dataTransfer.getData('text/plain');
-        if (noteId && callbacks.onMoveNoteToFolder) {
-            callbacks.onMoveNoteToFolder(noteId, 'Standalone');
-        }
-    });
+            if (!isCollapsed) {
+                const folderNotesContainer = document.createElement('div');
+                folderNotesContainer.className = 'pl-3 mt-0.5 border-l border-border-subtle ml-2.5 flex flex-col gap-0.5';
 
-    const standaloneHeader = document.createElement('div');
-    standaloneHeader.className = 'px-2 pt-1 pb-1.5 text-[10px] font-bold text-content-muted uppercase tracking-wider flex items-center justify-between select-none';
-    standaloneHeader.innerHTML = `
-        <span class="flex items-center gap-1.5">
-            <i class="fa-regular fa-file-lines text-[9px] text-content-muted"></i>
-            <span>Standalone Files</span>
-            <span class="text-[9px] font-mono text-content-muted px-1.5 py-0.2 rounded-full bg-card border border-border-subtle font-normal ml-0.5">${standaloneNotes.length}</span>
-        </span>
-        <button class="add-standalone-quick-btn p-1 hover:text-accent-light transition-colors text-content-muted text-[10px]" title="Create Standalone Note">
-            <i class="fa-solid fa-plus"></i>
-        </button>
-    `;
-    const addStandaloneQuickBtn = standaloneHeader.querySelector('.add-standalone-quick-btn');
-    if (addStandaloneQuickBtn) {
-        addStandaloneQuickBtn.onclick = (e) => {
-            e.stopPropagation();
-            if (callbacks.onNewNote) callbacks.onNewNote('Standalone');
-        };
-    }
-    standaloneSection.appendChild(standaloneHeader);
+                if (currentFolderNotes.length === 0) {
+                    const emptyFolderEl = document.createElement('div');
+                    emptyFolderEl.className = 'py-1 px-2 text-[11px] text-content-muted italic';
+                    emptyFolderEl.textContent = 'Empty folder (click + to add note)';
+                    folderNotesContainer.appendChild(emptyFolderEl);
+                } else {
+                    currentFolderNotes.forEach(note => {
+                        folderNotesContainer.appendChild(createNoteItemElement(note, currentNoteId, false));
+                    });
+                }
+                folderContainer.appendChild(folderNotesContainer);
+            }
 
-    if (standaloneNotes.length === 0) {
-        const emptyStandaloneEl = document.createElement('div');
-        emptyStandaloneEl.className = 'py-1 px-2 text-[11px] text-content-muted italic';
-        emptyStandaloneEl.textContent = 'No standalone files';
-        standaloneSection.appendChild(emptyStandaloneEl);
-    } else {
-        const standaloneContainer = document.createElement('div');
-        standaloneContainer.className = 'flex flex-col gap-0.5';
-        standaloneNotes.forEach(note => {
-            standaloneContainer.appendChild(createNoteItemElement(note, currentNoteId, false));
+            foldersSection.appendChild(folderContainer);
         });
-        standaloneSection.appendChild(standaloneContainer);
+
+        listEl.appendChild(foldersSection);
     }
 
-    listEl.appendChild(standaloneSection);
+    // -----------------------------------------------------
+    // C. Render Root Notes Directly Under "Your Notes"
+    // -----------------------------------------------------
+    if (rootNotes.length > 0) {
+        const rootContainer = document.createElement('div');
+        rootContainer.className = 'flex flex-col gap-0.5';
+
+        // If subfolders also exist, show a clean divider/header for root files
+        if (folderMap.size > 0) {
+            const filesDivider = document.createElement('div');
+            filesDivider.className = 'px-2 pt-2 pb-1 text-[10px] font-bold text-content-muted uppercase tracking-wider flex items-center justify-between select-none border-t border-border-subtle mt-1';
+            filesDivider.innerHTML = `
+                <span class="flex items-center gap-1.5">
+                    <i class="fa-regular fa-file-lines text-[9px] text-content-muted"></i>
+                    <span>Notes</span>
+                    <span class="text-[9px] font-mono text-content-muted px-1.5 py-0.2 rounded-full bg-card border border-border-subtle font-normal ml-0.5">${rootNotes.length}</span>
+                </span>
+                <button class="add-note-quick-btn p-1 hover:text-accent-light transition-colors text-content-muted text-[10px]" title="Create New Note">
+                    <i class="fa-solid fa-plus"></i>
+                </button>
+            `;
+            const addNoteQuickBtn = filesDivider.querySelector('.add-note-quick-btn');
+            if (addNoteQuickBtn) {
+                addNoteQuickBtn.onclick = (e) => {
+                    e.stopPropagation();
+                    if (callbacks.onNewNote) callbacks.onNewNote('');
+                };
+            }
+            rootContainer.appendChild(filesDivider);
+        }
+
+        rootNotes.forEach(note => {
+            rootContainer.appendChild(createNoteItemElement(note, currentNoteId, false));
+        });
+
+        listEl.appendChild(rootContainer);
+    } else if (folderMap.size === 0 && pinnedNotes.length === 0) {
+        // Entire notebook is completely empty
+        const emptyEl = document.createElement('div');
+        emptyEl.className = 'p-6 text-center text-xs text-content-muted';
+        emptyEl.innerHTML = `
+            <i class="fa-regular fa-folder-open mb-2 block text-base opacity-40"></i>
+            <span>No notes in this folder</span>
+            <div class="mt-2 text-[11px] text-accent-light">Click "+ New Note" above to create one</div>
+        `;
+        listEl.appendChild(emptyEl);
+    }
 }
