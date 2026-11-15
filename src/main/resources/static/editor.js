@@ -8,168 +8,7 @@ let oneDarkTheme = null;
 // =====================================================
 // Antigravity & Notion Slash Commands Catalog (/...)
 // =====================================================
-const SLASH_COMMANDS = [
-    {
-        id: 'mermaid',
-        title: 'Mermaid Diagram',
-        subtitle: 'Flowcharts, sequence, class & state charts',
-        category: 'DIAGRAM',
-        icon: 'fa-solid fa-diagram-project',
-        iconColor: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20',
-        keywords: ['mermaid', 'diagram', 'flowchart', 'sequence', 'graph'],
-        template: '```mermaid\nflowchart TD\n    A[Start] --> B{Process}\n    B -->|Success| C[Done]\n    B -->|Error| D[Retry]\n```\n'
-    },
-    {
-        id: 'html',
-        title: 'Interactive HTML',
-        subtitle: 'Live-rendered HTML/SVG interactive component',
-        category: 'COMPONENT',
-        icon: 'fa-brands fa-html5',
-        iconColor: 'text-orange-400 bg-orange-500/10 border-orange-500/20',
-        keywords: ['html', 'svg', 'component', 'web', 'ui'],
-        template: '```html\n<div class="p-4 rounded-xl bg-indigo-500/10 border border-indigo-500/20 text-center">\n    <h3 class="font-bold text-indigo-400 text-sm">Interactive HTML Component</h3>\n    <p class="text-xs text-content-secondary mt-1">Live rendered with full styling & interactions.</p>\n</div>\n```\n'
-    },
-    {
-        id: 'json',
-        title: 'JSON Data Block',
-        subtitle: 'Formatted JSON object with syntax colors',
-        category: 'DATA',
-        icon: 'fa-solid fa-code',
-        iconColor: 'text-amber-400 bg-amber-500/10 border-amber-500/20',
-        keywords: ['json', 'data', 'object', 'api'],
-        template: '```json\n{\n    "name": "DevVault",\n    "version": "1.0.0",\n    "status": "production-ready",\n    "features": ["markdown", "mermaid", "latex", "folders"]\n}\n```\n'
-    },
-    {
-        id: 'xml',
-        title: 'XML Document',
-        subtitle: 'Structured XML layout with tag formatting',
-        category: 'MARKUP',
-        icon: 'fa-solid fa-file-code',
-        iconColor: 'text-cyan-400 bg-cyan-500/10 border-cyan-500/20',
-        keywords: ['xml', 'config', 'rss', 'markup'],
-        template: '```xml\n<?xml version="1.0" encoding="UTF-8"?>\n<vault name="DevVault">\n    <note id="1" type="standalone">\n        <title>Production Config</title>\n    </note>\n</vault>\n```\n'
-    },
-    {
-        id: 'markdown',
-        title: 'Markdown Sub-block',
-        subtitle: 'Embedded Markdown section with live view toggle',
-        category: 'DOCS',
-        icon: 'fa-brands fa-markdown',
-        iconColor: 'text-sky-400 bg-sky-500/10 border-sky-500/20',
-        keywords: ['markdown', 'md', 'doc', 'text'],
-        template: '```markdown\n### Section Overview\n- Key feature 1\n- Key feature 2\n\n> Note: Interactive sub-markdown block.\n```\n'
-    },
-    {
-        id: 'code',
-        title: 'Code Snippet',
-        subtitle: 'Syntax-highlighted JavaScript / Python code block',
-        category: 'DEV',
-        icon: 'fa-solid fa-terminal',
-        iconColor: 'text-indigo-400 bg-indigo-500/10 border-indigo-500/20',
-        keywords: ['code', 'javascript', 'js', 'python', 'snippet'],
-        template: '```javascript\n// Function implementation\nfunction main() {\n    console.log("Hello from DevVault!");\n}\n```\n'
-    },
-    {
-        id: 'python',
-        title: 'Python Script',
-        subtitle: 'Python 3 code block with syntax highlighting',
-        category: 'DEV',
-        icon: 'fa-brands fa-python',
-        iconColor: 'text-yellow-400 bg-yellow-500/10 border-yellow-500/20',
-        keywords: ['python', 'py', 'script', 'def'],
-        template: '```python\ndef calculate_metrics(data):\n    # Process data and return insights\n    return {"status": "success", "count": len(data)}\n```\n'
-    },
-    {
-        id: 'bash',
-        title: 'Bash / Shell Script',
-        subtitle: 'Terminal CLI command block with syntax colors',
-        category: 'DEV',
-        icon: 'fa-solid fa-terminal',
-        iconColor: 'text-green-400 bg-green-500/10 border-green-500/20',
-        keywords: ['bash', 'sh', 'shell', 'terminal', 'cli', 'cmd'],
-        template: '```bash\n# Run local build and verification\n./mvnw clean install\n```\n'
-    },
-    {
-        id: 'sql',
-        title: 'SQL Query',
-        subtitle: 'Structured SQL database query block',
-        category: 'DATA',
-        icon: 'fa-solid fa-database',
-        iconColor: 'text-blue-400 bg-blue-500/10 border-blue-500/20',
-        keywords: ['sql', 'query', 'database', 'select', 'table'],
-        template: '```sql\nSELECT id, title, created_at \nFROM notes \nWHERE is_pinned = true \nORDER BY updated_at DESC;\n```\n'
-    },
-    {
-        id: 'image',
-        title: 'Insert Image',
-        subtitle: 'Upload file or embed URL (PNG, JPG, SVG, WebP, GIF)',
-        category: 'MEDIA',
-        icon: 'fa-regular fa-image',
-        iconColor: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20',
-        keywords: ['image', 'img', 'photo', 'picture', 'upload', 'svg', 'png'],
-        template: '![Image description](https://images.unsplash.com/photo-1579783900882-c0d3dad7b119?w=800)\n'
-    },
-    {
-        id: 'link',
-        title: 'Hyperlink',
-        subtitle: 'Insert external web or document link',
-        category: 'MEDIA',
-        icon: 'fa-solid fa-link',
-        iconColor: 'text-sky-400 bg-sky-500/10 border-sky-500/20',
-        keywords: ['link', 'url', 'href', 'web', 'hyperlink'],
-        template: '[Link Text](https://example.com)\n'
-    },
-    {
-        id: 'table',
-        title: 'Markdown Table',
-        subtitle: 'Responsive data grid with striped rows',
-        category: 'LAYOUT',
-        icon: 'fa-solid fa-table',
-        iconColor: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20',
-        keywords: ['table', 'grid', 'data', 'columns'],
-        template: '| Column 1 | Column 2 | Column 3 |\n|---|---|---|\n| Row 1 | Data A | Value 1 |\n| Row 2 | Data B | Value 2 |\n'
-    },
-    {
-        id: 'callout',
-        title: 'Callout Note / Tip',
-        subtitle: 'Obsidian & Notion style highlighted alert card',
-        category: 'NOTE',
-        icon: 'fa-solid fa-lightbulb',
-        iconColor: 'text-amber-400 bg-amber-500/10 border-amber-500/20',
-        keywords: ['callout', 'tip', 'note', 'warning', 'info'],
-        template: '> [!TIP]\n> Write an important tip, insight, or architecture reminder here.\n'
-    },
-    {
-        id: 'task',
-        title: 'Task Checklist',
-        subtitle: 'Interactive task checklist with checkboxes',
-        category: 'TODO',
-        icon: 'fa-regular fa-square-check',
-        iconColor: 'text-purple-400 bg-purple-500/10 border-purple-500/20',
-        keywords: ['task', 'todo', 'check', 'list'],
-        template: '- [ ] Priority item 1\n- [ ] Priority item 2\n- [x] Completed milestone\n'
-    },
-    {
-        id: 'math',
-        title: 'KaTeX LaTeX Math',
-        subtitle: 'Centered mathematical equation block',
-        category: 'MATH',
-        icon: 'fa-solid fa-square-root-variable',
-        iconColor: 'text-rose-400 bg-rose-500/10 border-rose-500/20',
-        keywords: ['math', 'latex', 'katex', 'formula', 'equation'],
-        template: '$$\nf(x) = \\int_{-\\infty}^{\\infty} e^{-x^2} dx = \\sqrt{\\pi}\n$$\n'
-    },
-    {
-        id: 'divider',
-        title: 'Horizontal Divider',
-        subtitle: 'Subtle section break line',
-        category: 'LAYOUT',
-        icon: 'fa-solid fa-minus',
-        iconColor: 'text-zinc-400 bg-zinc-500/10 border-zinc-500/20',
-        keywords: ['divider', 'hr', 'line', 'break'],
-        template: '---\n'
-    }
-];
+import { SLASH_COMMANDS } from './slashCommands.js?v=4.20';
 
 // Popover State
 let isSlashMenuOpen = false;
@@ -219,26 +58,33 @@ function openSlashMenu(query, pos) {
 
     renderSlashMenuItems();
 
-    // Position popover right at the cursor coordinates
+    // Position popover right at the cursor coordinates (with fallback to editor bounds)
     const coords = editorView.coordsAtPos(pos);
-    if (coords) {
-        let top = coords.bottom + 6;
-        let left = coords.left;
-        const menuWidth = 320;
-        const menuHeight = 320;
+    let top = 100;
+    let left = 100;
+    const menuWidth = 320;
+    const menuHeight = 320;
 
-        // Viewport boundaries clamping
-        if (left + menuWidth > window.innerWidth - 16) {
-            left = window.innerWidth - menuWidth - 16;
-        }
-        if (left < 16) left = 16;
-        if (top + menuHeight > window.innerHeight - 16) {
-            top = Math.max(16, coords.top - menuHeight - 6);
-        }
-
-        el.style.top = `${top}px`;
-        el.style.left = `${left}px`;
+    if (coords && typeof coords.bottom === 'number') {
+        top = coords.bottom + 6;
+        left = coords.left;
+    } else {
+        const editorRect = editorView.dom.getBoundingClientRect();
+        top = editorRect.top + 60;
+        left = editorRect.left + 40;
     }
+
+    // Viewport boundaries clamping
+    if (left + menuWidth > window.innerWidth - 16) {
+        left = window.innerWidth - menuWidth - 16;
+    }
+    if (left < 16) left = 16;
+    if (top + menuHeight > window.innerHeight - 16) {
+        top = Math.max(16, (coords ? coords.top : top) - menuHeight - 6);
+    }
+
+    el.style.top = `${top}px`;
+    el.style.left = `${left}px`;
 
     el.classList.remove('hidden');
     isSlashMenuOpen = true;
@@ -269,7 +115,7 @@ function renderSlashMenuItems() {
         row.className = `slash-menu-row flex items-center justify-between px-2.5 py-2 rounded-lg cursor-pointer text-xs transition-colors ${
             isSelected
                 ? 'bg-accent-subtle border border-accent/40 text-content-primary shadow-sm'
-                : 'text-content-secondary hover:bg-white/5 hover:text-content-primary border border-transparent'
+                : 'text-content-secondary hover:bg-black/5 dark:hover:bg-white/10 hover:text-content-primary border border-transparent'
         }`;
 
         const left = document.createElement('div');
@@ -333,7 +179,7 @@ function updateSlashMenuSelection() {
             if (titleEl) titleEl.className = 'slash-item-title truncate font-semibold text-xs text-content-primary';
             r.scrollIntoView({ block: 'nearest' });
         } else {
-            r.className = 'slash-menu-row flex items-center justify-between px-2.5 py-2 rounded-lg cursor-pointer text-xs transition-colors text-content-secondary hover:bg-white/5 hover:text-content-primary border border-transparent';
+            r.className = 'slash-menu-row flex items-center justify-between px-2.5 py-2 rounded-lg cursor-pointer text-xs transition-colors text-content-secondary hover:bg-black/5 dark:hover:bg-white/10 hover:text-content-primary border border-transparent';
             if (titleEl) titleEl.className = 'slash-item-title truncate font-medium text-xs text-content-secondary';
         }
     });
@@ -457,27 +303,43 @@ function isInsideCodeOrMath(doc, pos) {
     const line = doc.lineAt(pos);
     const textBeforeOnLine = line.text.slice(0, pos - line.from);
 
-    // Check inline code (odd number of backticks before cursor on current line)
+    // 1. Check inline code (odd number of backticks before cursor on current line)
     const backticks = (textBeforeOnLine.match(/`/g) || []).length;
     if (backticks % 2 === 1) return true;
 
-    // Scan backward to detect unclosed fenced code block (``` or ~~~)
-    const startLine = Math.max(1, line.number - 300);
+    // 2. Do not trigger slash menu if current line itself is a fence boundary
+    const currentTrimmed = line.text.trim();
+    if (/^(?:`{3,}|~{3,})/.test(currentTrimmed)) return true;
+
+    // 3. Scan from line 1 to accurately track code fences with zero parity inversion
     let inFence = false;
-    for (let i = startLine; i < line.number; i++) {
-        const trimmed = doc.line(i).text.trim();
-        if (trimmed.startsWith('```') || trimmed.startsWith('~~~')) {
-            inFence = !inFence;
+    let fenceChar = '';
+    let fenceLen = 0;
+
+    for (let i = 1; i < line.number; i++) {
+        const text = doc.line(i).text.trim();
+        const fenceMatch = text.match(/^(`{3,}|~{3,})/);
+        if (fenceMatch) {
+            const char = fenceMatch[1][0];
+            const len = fenceMatch[1].length;
+            if (!inFence) {
+                inFence = true;
+                fenceChar = char;
+                fenceLen = len;
+            } else if (char === fenceChar && len >= fenceLen) {
+                inFence = false;
+                fenceChar = '';
+                fenceLen = 0;
+            }
         }
     }
     if (inFence) return true;
-    if (line.text.trim().startsWith('```') || line.text.trim().startsWith('~~~')) return true;
 
-    // Check display math block ($$)
+    // 4. Check display math block ($$) from line 1
     let inMath = false;
-    for (let i = startLine; i < line.number; i++) {
-        const trimmed = doc.line(i).text.trim();
-        if (trimmed === '$$') {
+    for (let i = 1; i < line.number; i++) {
+        const text = doc.line(i).text.trim();
+        if (text === '$$') {
             inMath = !inMath;
         }
     }
@@ -487,29 +349,174 @@ function isInsideCodeOrMath(doc, pos) {
 }
 
 // =====================================================
-// MS Word Selection Floating Bubble Mini-Toolbar
+// MS Word Selection Floating Bubble Mini-Toolbar & Heading System
 // =====================================================
 let selectionBubbleEl = null;
+let activeSelectionSource = 'editor'; // 'editor' | 'preview'
+let lastPreviewRect = null;
+
+// Helper: Find character range of target text inside a Markdown line, tolerant of existing markup delimiters
+function findTextOffsetInMarkdown(lineText, targetText) {
+    if (!lineText || !targetText) return null;
+    const directIdx = lineText.indexOf(targetText);
+    if (directIdx !== -1) {
+        return { start: directIdx, end: directIdx + targetText.length };
+    }
+
+    const target = targetText.trim();
+    if (!target) return null;
+
+    for (let i = 0; i < lineText.length; i++) {
+        let ti = 0;
+        let li = i;
+        while (li < lineText.length && ti < target.length) {
+            const lc = lineText[li];
+            const tc = target[ti];
+
+            if (lc === tc) {
+                ti++;
+                li++;
+            } else if (['*', '_', '~', '`'].includes(lc)) {
+                li++;
+            } else if (lineText.slice(li).startsWith('<u>') || lineText.slice(li).startsWith('<mark>')) {
+                const tagEnd = lineText.slice(li).indexOf('>');
+                li += tagEnd !== -1 ? tagEnd + 1 : 1;
+            } else if (lineText.slice(li).startsWith('</u>') || lineText.slice(li).startsWith('</mark>')) {
+                const tagEnd = lineText.slice(li).indexOf('>');
+                li += tagEnd !== -1 ? tagEnd + 1 : 1;
+            } else {
+                break;
+            }
+        }
+        if (ti === target.length) {
+            let end = li;
+            while (end < lineText.length && ['*', '_', '~', '`'].includes(lineText[end])) {
+                end++;
+            }
+            return { start: i, end };
+        }
+    }
+    return null;
+}
+
+function toggleBubbleHeadingMenu(e) {
+    if (e) {
+        e.preventDefault();
+        e.stopPropagation();
+    }
+    const menu = document.getElementById('bubbleHeadingMenu');
+    const btn = document.getElementById('bubbleHeadingBtn');
+    if (!menu || !btn) return;
+
+    if (!menu.classList.contains('hidden')) {
+        closeBubbleHeadingMenu();
+        return;
+    }
+
+    menu.classList.remove('hidden');
+    repositionBubbleHeadingMenu();
+}
+
+function repositionBubbleHeadingMenu() {
+    const menu = document.getElementById('bubbleHeadingMenu');
+    const btn = document.getElementById('bubbleHeadingBtn');
+    if (!menu || !btn) return;
+
+    const rect = btn.getBoundingClientRect();
+    if (rect.width === 0 && rect.height === 0) return;
+
+    const menuWidth = 150;
+    const menuHeight = 245;
+
+    let left = rect.left;
+    if (left + menuWidth > window.innerWidth - 16) {
+        left = window.innerWidth - menuWidth - 16;
+    }
+    if (left < 16) left = 16;
+
+    let top = rect.bottom + 6;
+    if (top + menuHeight > window.innerHeight - 16) {
+        top = rect.top - menuHeight - 6;
+    }
+
+    menu.style.left = `${left}px`;
+    menu.style.top = `${top}px`;
+}
+
+function closeBubbleHeadingMenu() {
+    const menu = document.getElementById('bubbleHeadingMenu');
+    if (menu) {
+        menu.classList.add('hidden');
+    }
+}
 
 function ensureSelectionBubbleElement() {
     if (selectionBubbleEl) return selectionBubbleEl;
     selectionBubbleEl = document.getElementById('selectionBubbleToolbar');
     if (!selectionBubbleEl) return null;
 
+    // Prevent losing editor selection when clicking anywhere on the bubble toolbar container
+    selectionBubbleEl.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+    });
+    selectionBubbleEl.addEventListener('click', (e) => {
+        e.stopPropagation();
+    });
+
     selectionBubbleEl.querySelectorAll('.bubble-btn').forEach(btn => {
         btn.onmousedown = (e) => {
             e.preventDefault(); // Prevents CodeMirror from blurring / losing selection
+            e.stopPropagation();
+            if (btn.id === 'bubbleHeadingBtn') {
+                toggleBubbleHeadingMenu(e);
+                return;
+            }
             const format = btn.getAttribute('data-format');
             if (format) {
                 applyFormatting(format);
             }
         };
+        btn.onclick = (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+        };
     });
+
+    const headingMenu = document.getElementById('bubbleHeadingMenu');
+    if (headingMenu) {
+        headingMenu.addEventListener('mousedown', (e) => {
+            e.preventDefault(); // Prevents losing editor selection!
+            e.stopPropagation();
+        });
+        headingMenu.addEventListener('click', (e) => {
+            e.stopPropagation();
+        });
+        headingMenu.querySelectorAll('.heading-select-item').forEach(item => {
+            item.onmousedown = (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                const headingLevel = item.getAttribute('data-heading');
+                if (headingLevel) {
+                    applyHeadingLevel(headingLevel);
+                }
+                closeBubbleHeadingMenu();
+            };
+            item.onclick = (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+            };
+        });
+    }
 
     return selectionBubbleEl;
 }
 
 function showSelectionBubble(from, to) {
+    if (activeSelectionSource === 'preview') {
+        updateBubbleActiveStates();
+        return;
+    }
     const el = ensureSelectionBubbleElement();
     if (!el || !editorView) return;
 
@@ -520,7 +527,7 @@ function showSelectionBubble(from, to) {
         return;
     }
 
-    const bubbleWidth = 320;
+    const bubbleWidth = 340;
     const bubbleHeight = 38;
 
     let midLeft = startCoords.left + 50;
@@ -536,7 +543,7 @@ function showSelectionBubble(from, to) {
         left = window.innerWidth - bubbleWidth - 16;
     }
 
-    if (top < 10) {
+    if (top < 62) {
         top = (endCoords ? endCoords.bottom : startCoords.bottom) + 8;
     }
 
@@ -544,13 +551,108 @@ function showSelectionBubble(from, to) {
     el.style.top = `${top}px`;
     el.classList.remove('hidden');
 
+    repositionBubbleHeadingMenu();
     updateBubbleActiveStates();
+}
+
+export function showPreviewSelectionBubble(rect) {
+    const el = ensureSelectionBubbleElement();
+    if (!el || !rect) return;
+
+    activeSelectionSource = 'preview';
+    lastPreviewRect = rect;
+
+    const bubbleWidth = 340;
+    const bubbleHeight = 38;
+
+    let midLeft = (rect.left + rect.right) / 2;
+    let left = midLeft - (bubbleWidth / 2);
+    let top = rect.top - bubbleHeight - 8;
+
+    if (left < 16) left = 16;
+    if (left + bubbleWidth > window.innerWidth - 16) {
+        left = window.innerWidth - bubbleWidth - 16;
+    }
+
+    if (top < 62) {
+        top = rect.bottom + 8;
+    }
+
+    el.style.left = `${left}px`;
+    el.style.top = `${top}px`;
+    el.classList.remove('hidden');
+
+    repositionBubbleHeadingMenu();
+    updateBubbleActiveStates();
+}
+
+export function hidePreviewSelectionBubble() {
+    if (activeSelectionSource === 'preview') {
+        hideSelectionBubble();
+        activeSelectionSource = 'editor';
+        lastPreviewRect = null;
+    }
+}
+
+export function syncPreviewSelectionToEditor(selectedText, blockEl = null) {
+    if (!editorView || !selectedText) return null;
+
+    const doc = editorView.state.doc;
+    const rawTarget = selectedText.trim();
+    if (!rawTarget) return null;
+
+    let matchFrom = -1;
+    let matchTo = -1;
+
+    // Strategy 1: If block element has data-source-line, search within that block's line range
+    if (blockEl) {
+        const lineAttr = blockEl.getAttribute('data-source-line');
+        const startLineNum = lineAttr ? parseInt(lineAttr, 10) : 0;
+        if (startLineNum > 0 && startLineNum <= doc.lines) {
+            const endLineNum = Math.min(doc.lines, startLineNum + 25);
+            for (let l = startLineNum; l <= endLineNum; l++) {
+                const line = doc.line(l);
+                const offset = findTextOffsetInMarkdown(line.text, rawTarget);
+                if (offset) {
+                    matchFrom = line.from + offset.start;
+                    matchTo = line.from + offset.end;
+                    break;
+                }
+            }
+        }
+    }
+
+    // Strategy 2: If not found in immediate block, search across the whole document
+    if (matchFrom === -1) {
+        for (let l = 1; l <= doc.lines; l++) {
+            const line = doc.line(l);
+            const offset = findTextOffsetInMarkdown(line.text, rawTarget);
+            if (offset) {
+                matchFrom = line.from + offset.start;
+                matchTo = line.from + offset.end;
+                break;
+            }
+        }
+    }
+
+    if (matchFrom !== -1 && matchTo !== -1) {
+        activeSelectionSource = 'preview';
+        editorView.dispatch({
+            selection: { anchor: matchFrom, head: matchTo },
+            scrollIntoView: true
+        });
+        updateBubbleActiveStates();
+        return { from: matchFrom, to: matchTo };
+    }
+
+    return null;
 }
 
 function hideSelectionBubble() {
     if (selectionBubbleEl) {
         selectionBubbleEl.classList.add('hidden');
     }
+    closeBubbleHeadingMenu();
 }
 
 function updateBubbleActiveStates() {
@@ -577,6 +679,29 @@ function updateBubbleActiveStates() {
     toggleBtnActive('strike', isStrike);
     toggleBtnActive('code', isCode);
     toggleBtnActive('highlight', isHighlight);
+
+    // Active heading detection (H1 - H6 or Paragraph)
+    const line = state.doc.lineAt(from);
+    const lineText = line.text;
+    const headingMatch = lineText.match(/^\s*(#{1,6})\s+/);
+    const activeLevel = headingMatch ? `h${headingMatch[1].length}` : 'p';
+
+    const headingLabel = document.getElementById('bubbleHeadingLabel');
+    if (headingLabel) {
+        headingLabel.textContent = activeLevel !== 'p' ? activeLevel.toUpperCase() : 'H#';
+    }
+
+    const headingMenu = document.getElementById('bubbleHeadingMenu');
+    if (headingMenu) {
+        headingMenu.querySelectorAll('.heading-select-item').forEach(item => {
+            const h = item.getAttribute('data-heading');
+            if (h === activeLevel) {
+                item.classList.add('bg-accent/20', 'text-accent-light', 'font-bold');
+            } else {
+                item.classList.remove('bg-accent/20', 'text-accent-light', 'font-bold');
+            }
+        });
+    }
 }
 
 function toggleBtnActive(format, active) {
@@ -1245,6 +1370,11 @@ export async function setupEditor(container, initialContent, onChange) {
                     closeTableGridPicker();
                     handled = true;
                 }
+                const headingMenu = document.getElementById('bubbleHeadingMenu');
+                if (headingMenu && !headingMenu.classList.contains('hidden')) {
+                    closeBubbleHeadingMenu();
+                    handled = true;
+                }
                 if (selectionBubbleEl && !selectionBubbleEl.classList.contains('hidden')) {
                     hideSelectionBubble();
                     handled = true;
@@ -1317,15 +1447,12 @@ export async function setupEditor(container, initialContent, onChange) {
                 }
 
                 // Check for Slash Command trigger (/...)
-                // Case 1: Start of line or list item (e.g. "/" or "- /" or "  /")
-                // Case 2: Mid-line with at least 1 character query after slash (e.g. " /mer" or " /code")
+                // Matches start of line (/), list items (- /), or after whitespace/parentheses ( / or (/)
                 const textBefore = line.text.slice(0, pos - line.from);
-                const startLineMatch = textBefore.match(/^(?:[\s\t]*|[-*+]\s+)\/([a-zA-Z0-9_-]*)$/);
-                const midLineMatch = textBefore.match(/(?:\s)\/([a-zA-Z0-9_-]*)$/);
-                const match = startLineMatch || midLineMatch;
+                const slashMatch = textBefore.match(/(?:^|[\s\t\(\[\{]|^[-*+]\s+)\/([a-zA-Z0-9_-]*)$/);
 
-                if (match) {
-                    const query = match[1];
+                if (slashMatch) {
+                    const query = slashMatch[1];
                     slashTriggerPos = pos - query.length - 1;
                     openSlashMenu(query, pos);
                 } else if (isSlashMenuOpen) {
@@ -1370,7 +1497,11 @@ export async function setupEditor(container, initialContent, onChange) {
         parent: container
     });
 
-    // Close overlays on scroller scroll
+    editorView.dom.addEventListener('mousedown', () => {
+        activeSelectionSource = 'editor';
+    });
+
+    // Keep overlays properly positioned or closed on scroll
     if (editorView.scrollDOM) {
         editorView.scrollDOM.addEventListener('scroll', () => {
             if (isSlashMenuOpen) {
@@ -1379,7 +1510,14 @@ export async function setupEditor(container, initialContent, onChange) {
             if (tableGridPickerEl && !tableGridPickerEl.classList.contains('hidden')) {
                 closeTableGridPicker();
             }
-            hideSelectionBubble();
+            if (editorView) {
+                const sel = editorView.state.selection.main;
+                if (!sel.empty) {
+                    showSelectionBubble(sel.from, sel.to);
+                } else {
+                    hideSelectionBubble();
+                }
+            }
         }, { passive: true });
     }
 
@@ -1391,8 +1529,27 @@ export async function setupEditor(container, initialContent, onChange) {
         if (!justOpenedTablePicker && tableGridPickerEl && !tableGridPickerEl.contains(e.target)) {
             closeTableGridPicker();
         }
-        if (selectionBubbleEl && !selectionBubbleEl.contains(e.target) && (!editorView || !editorView.dom.contains(e.target))) {
-            hideSelectionBubble();
+
+        const headingMenu = document.getElementById('bubbleHeadingMenu');
+        const headingBtn = document.getElementById('bubbleHeadingBtn');
+        const isClickOnHeadingBtn = headingBtn && headingBtn.contains(e.target);
+        const isClickInsideHeadingMenu = headingMenu && headingMenu.contains(e.target);
+
+        // DO NOT close heading menu if the click was on the heading button itself or inside the heading menu!
+        if (headingMenu && !headingMenu.classList.contains('hidden')) {
+            if (!isClickOnHeadingBtn && !isClickInsideHeadingMenu) {
+                closeBubbleHeadingMenu();
+            }
+        }
+
+        if (selectionBubbleEl && !selectionBubbleEl.classList.contains('hidden')) {
+            const isClickInsideBubble = selectionBubbleEl.contains(e.target);
+            const isClickInsideEditor = editorView && editorView.dom.contains(e.target);
+            const previewContainer = document.getElementById('preview-container');
+            const isClickInsidePreview = previewContainer && previewContainer.contains(e.target);
+            if (!isClickInsideBubble && !isClickInsideHeadingMenu && !isClickInsideEditor && !isClickInsidePreview) {
+                hideSelectionBubble();
+            }
         }
     });
 
@@ -1711,23 +1868,148 @@ export function focusEditor() {
     if (editorView) editorView.focus();
 }
 
+function onFormattingApplied() {
+    if (!editorView) return;
+    editorView.focus();
+    updateBubbleActiveStates();
+    if (typeof window.renderNotePreviewImmediate === 'function') {
+        window.renderNotePreviewImmediate();
+    }
+    if (activeSelectionSource === 'preview' && lastPreviewRect) {
+        showPreviewSelectionBubble(lastPreviewRect);
+    }
+}
+
+export function applyHeadingLevel(level) {
+    if (!editorView) return;
+    const { state } = editorView;
+    const { from, to } = state.selection.main;
+    const doc = state.doc;
+
+    const startLine = doc.lineAt(from);
+    const endLine = doc.lineAt(to);
+
+    let prefix = '';
+    if (level !== 'p' && level !== 'paragraph') {
+        const hNum = parseInt(level.replace('h', ''), 10) || 1;
+        prefix = '#'.repeat(hNum) + ' ';
+    }
+
+    // MULTI-LINE SELECTION: Convert all lines in selection
+    if (startLine.number !== endLine.number) {
+        const changes = [];
+        let firstLinePrefixDelta = 0;
+        let lastLinePrefixDelta = 0;
+
+        for (let l = startLine.number; l <= endLine.number; l++) {
+            const line = doc.line(l);
+            const lineText = line.text;
+            const currentPrefixMatch = lineText.match(/^\s*(#{1,6}\s+|>\s+|[-*+]\s+(?:\[[ x]\]\s+)?)/);
+            const oldPrefixLen = currentPrefixMatch ? currentPrefixMatch[0].length : 0;
+            const rawContent = lineText.replace(/^\s*(#{1,6}\s+|>\s+|[-*+]\s+(?:\[[ x]\]\s+)?)/, '');
+            const newLineText = rawContent ? (prefix + rawContent) : '';
+            changes.push({ from: line.from, to: line.to, insert: newLineText });
+
+            if (l === startLine.number) {
+                firstLinePrefixDelta = prefix.length - oldPrefixLen;
+            }
+            if (l === endLine.number) {
+                lastLinePrefixDelta = prefix.length - oldPrefixLen;
+            }
+        }
+
+        const newFrom = Math.max(startLine.from, from + firstLinePrefixDelta);
+        const newTo = Math.max(newFrom, to + lastLinePrefixDelta);
+
+        editorView.dispatch({
+            changes,
+            selection: { anchor: newFrom, head: newTo }
+        });
+        onFormattingApplied();
+        return;
+    }
+
+    // SINGLE LINE: Apply heading/paragraph to the line (MS Word style)
+    const line = startLine;
+    const lineText = line.text;
+
+    // Detect existing heading or list prefix on this line
+    const headingMatch = lineText.match(/^\s*(#{1,6})\s+/);
+    const currentLevel = headingMatch ? `h${headingMatch[1].length}` : 'p';
+    const oldPrefixMatch = lineText.match(/^\s*(#{1,6}\s+|>\s+|[-*+]\s+(?:\[[ x]\]\s+)?)/);
+    const oldPrefixLen = oldPrefixMatch ? oldPrefixMatch[0].length : 0;
+    const rawContent = lineText.replace(/^\s*(#{1,6}\s+|>\s+|[-*+]\s+(?:\[[ x]\]\s+)?)/, '');
+
+    // Toggle logic: if user selects the same active heading level, toggle back to paragraph
+    let targetPrefix = prefix;
+    if (currentLevel === level && level !== 'p' && level !== 'paragraph') {
+        targetPrefix = '';
+    }
+
+    const newLineText = rawContent ? (targetPrefix + rawContent) : '';
+    const prefixDelta = targetPrefix.length - oldPrefixLen;
+
+    // Calculate new selection coordinates matching the user's highlighted text or cursor
+    let newAnchor = from;
+    let newHead = to;
+
+    if (from === to) {
+        // Cursor position: offset by prefixDelta
+        const offsetInLine = from - line.from;
+        if (offsetInLine <= oldPrefixLen) {
+            newAnchor = newHead = line.from + targetPrefix.length;
+        } else {
+            newAnchor = newHead = Math.min(line.from + offsetInLine + prefixDelta, line.from + newLineText.length);
+        }
+    } else {
+        // Range selection: keep the exact selected text highlighted (do NOT force-select entire line)
+        const selStartInLine = from - line.from;
+        const selEndInLine = to - line.from;
+
+        const selStartInContent = Math.max(0, selStartInLine - oldPrefixLen);
+        const selEndInContent = Math.max(0, selEndInLine - oldPrefixLen);
+
+        newAnchor = line.from + targetPrefix.length + selStartInContent;
+        newHead = Math.min(line.from + targetPrefix.length + selEndInContent, line.from + newLineText.length);
+    }
+
+    editorView.dispatch({
+        changes: { from: line.from, to: line.to, insert: newLineText },
+        selection: (newAnchor < newHead)
+            ? { anchor: newAnchor, head: newHead }
+            : { anchor: newAnchor }
+    });
+
+    onFormattingApplied();
+}
+
 export function applyFormatting(formatType) {
     if (!editorView) return;
 
-    const { state } = editorView;
-    const { from, to } = state.selection.main;
-    const selected = state.sliceDoc(from, to);
+    // Direct headings H1-H6 or Paragraph
+    if (['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'p', 'paragraph'].includes(formatType)) {
+        applyHeadingLevel(formatType);
+        return;
+    }
 
-    // Helpers for line-level formatting (H1, H2, H3, Quote, Task)
-    const isLineLevel = ['h1', 'h2', 'h3', 'quote', 'task'].includes(formatType);
+    const originalFocus = editorView.focus.bind(editorView);
+    editorView.focus = () => {
+        originalFocus();
+        onFormattingApplied();
+    };
+
+    try {
+        const { state } = editorView;
+        const { from, to } = state.selection.main;
+        const selected = state.sliceDoc(from, to);
+
+    // Helpers for line-level formatting (Quote, Task)
+    const isLineLevel = ['quote', 'task'].includes(formatType);
 
     if (isLineLevel) {
         const line = state.doc.lineAt(from);
         let prefix = '';
         switch (formatType) {
-            case 'h1': prefix = '# '; break;
-            case 'h2': prefix = '## '; break;
-            case 'h3': prefix = '### '; break;
             case 'quote': prefix = '> '; break;
             case 'task': prefix = '- [ ] '; break;
         }
@@ -1959,23 +2241,25 @@ export function applyFormatting(formatType) {
         case 'heading-cycle': {
             const line = state.doc.lineAt(from);
             const text = line.text;
-            let newText = '';
+            let nextLevel = 'h1';
 
-            if (text.startsWith('### ')) {
-                newText = text.slice(4);
+            if (text.startsWith('###### ')) {
+                nextLevel = 'p';
+            } else if (text.startsWith('##### ')) {
+                nextLevel = 'h6';
+            } else if (text.startsWith('#### ')) {
+                nextLevel = 'h5';
+            } else if (text.startsWith('### ')) {
+                nextLevel = 'h4';
             } else if (text.startsWith('## ')) {
-                newText = '### ' + text.slice(3);
+                nextLevel = 'h3';
             } else if (text.startsWith('# ')) {
-                newText = '## ' + text.slice(2);
+                nextLevel = 'h2';
             } else {
-                newText = '# ' + text;
+                nextLevel = 'h1';
             }
 
-            editorView.dispatch({
-                changes: { from: line.from, to: line.to, insert: newText },
-                selection: { anchor: Math.min(line.from + newText.length, state.doc.length + (newText.length - text.length)) }
-            });
-            editorView.focus();
+            applyHeadingLevel(nextLevel);
             return;
         }
         case 'case-cycle': {
@@ -2055,7 +2339,14 @@ export function applyFormatting(formatType) {
         default:
             return;
     }
+    } finally {
+        editorView.focus = originalFocus;
+    }
 }
 window.applyFormatting = applyFormatting;
+window.applyHeadingLevel = applyHeadingLevel;
+window.showPreviewSelectionBubble = showPreviewSelectionBubble;
+window.hidePreviewSelectionBubble = hidePreviewSelectionBubble;
+window.syncPreviewSelectionToEditor = syncPreviewSelectionToEditor;
 window.openFindReplace = openFindReplace;
 window.closeFindReplace = closeFindReplace;

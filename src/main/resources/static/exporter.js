@@ -266,15 +266,19 @@ class ExportManager {
                 <title>${this.escapeHtml(note.title || 'Untitled')}</title>
                 <style>
                     body { font-family: 'Calibri', 'Helvetica', 'Arial', sans-serif; font-size: 11pt; line-height: 1.6; color: #0f172a; margin: 40px; }
-                    h1 { font-size: 22pt; color: #0f172a; border-bottom: 2px solid #e2e8f0; padding-bottom: 8px; margin-bottom: 12px; }
-                    h2 { font-size: 16pt; color: #1e293b; margin-top: 18px; }
-                    h3 { font-size: 13pt; color: #334155; margin-top: 14px; }
+                    h1 { page-break-before: always; font-size: 22pt; color: #0f172a; border-bottom: 2px solid #e2e8f0; padding-bottom: 8px; margin-bottom: 12px; }
+                    h1:first-of-type { page-break-before: auto; }
+                    h2 { font-size: 16pt; color: #1e293b; margin-top: 18px; page-break-after: avoid; }
+                    h3 { font-size: 13pt; color: #334155; margin-top: 14px; page-break-after: avoid; }
                     pre, code { font-family: 'Consolas', 'Courier New', monospace; background-color: #f8fafc; border: 1px solid #e2e8f0; font-size: 9.5pt; }
-                    pre { padding: 12px; border-radius: 6px; }
-                    blockquote { border-left: 3px solid #4f46e5; padding-left: 14px; margin-left: 0; color: #475569; }
-                    table { border-collapse: collapse; width: 100%; margin: 16px 0; }
+                    pre { padding: 12px; border-radius: 6px; page-break-inside: avoid; }
+                    blockquote { border-left: 3px solid #4f46e5; padding-left: 14px; margin-left: 0; color: #475569; page-break-inside: avoid; }
+                    table { border-collapse: collapse; width: 100%; margin: 16px 0; page-break-inside: avoid; }
                     th, td { border: 1px solid #cbd5e1; padding: 8px 12px; text-align: left; }
                     th { background-color: #f1f5f9; font-weight: bold; }
+                    .mermaid, .code-block-card, img { page-break-inside: avoid; }
+                    img { max-width: 100%; height: auto; }
+                    .copy-code-btn, .toggle-view-btn, .code-block-header .ml-auto, .html-sandbox-toolbar, .bubble-btn, #selectionBubbleToolbar, #bubbleHeadingMenu { display: none !important; }
                     .meta-bar { font-size: 9pt; color: #64748b; margin-bottom: 24px; padding-bottom: 12px; border-bottom: 1px solid #e2e8f0; }
                 </style>
             </head>
@@ -309,16 +313,134 @@ class ExportManager {
                 <style>
                     @page { size: A4; margin: 20mm 15mm 20mm 15mm; }
                     body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Inter", sans-serif; font-size: 11pt; line-height: 1.6; color: #0f172a; background: #fff; margin: 0; padding: 20px; }
-                    .header { border-bottom: 2px solid #0f172a; padding-bottom: 12px; margin-bottom: 24px; }
+                    .header { border-bottom: 2px solid #0f172a; padding-bottom: 12px; margin-bottom: 24px; break-after: avoid; }
                     .header h1 { margin: 0 0 6px 0; font-size: 24pt; font-weight: 700; color: #0f172a; }
                     .header .meta { font-size: 9pt; color: #475569; font-family: monospace; display: flex; gap: 16px; }
-                    pre { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 12px; overflow-x: auto; font-size: 9.5pt; }
+
+                    /* Heading-wise Page Breaks & Orphan Prevention */
+                    h1 {
+                        break-before: page !important;
+                        page-break-before: always !important;
+                        break-after: avoid !important;
+                        page-break-after: avoid !important;
+                        margin-top: 28px !important;
+                        padding-top: 8px !important;
+                        color: #0f172a !important;
+                    }
+                    .header + div > h1:first-child,
+                    .header + div h1:first-of-type,
+                    h1:first-child {
+                        break-before: auto !important;
+                        page-break-before: auto !important;
+                        margin-top: 0 !important;
+                        padding-top: 0 !important;
+                    }
+                    h2 {
+                        break-after: avoid !important;
+                        page-break-after: avoid !important;
+                        break-inside: avoid !important;
+                        color: #1e293b !important;
+                        margin-top: 22px !important;
+                    }
+                    h3, h4, h5, h6 {
+                        break-after: avoid !important;
+                        page-break-after: avoid !important;
+                        color: #334155 !important;
+                    }
+
+                    /* Unbreakable Atomic Blocks (Diagrams, SVGs, Images, Code Cards, Tables) */
+                    .mermaid,
+                    .mermaid-container,
+                    .mermaid svg,
+                    svg,
+                    img,
+                    .code-block-card,
+                    .html-preview-sandbox,
+                    table,
+                    pre,
+                    blockquote,
+                    .callout-card,
+                    .think-block {
+                        break-inside: avoid !important;
+                        page-break-inside: avoid !important;
+                    }
+
+                    /* Diagrams & SVGs scaling */
+                    .mermaid,
+                    .mermaid-container {
+                        display: flex !important;
+                        justify-content: center !important;
+                        align-items: center !important;
+                        margin: 16px auto !important;
+                        overflow: visible !important;
+                    }
+                    .mermaid svg,
+                    .mermaid-container svg,
+                    svg {
+                        max-width: 100% !important;
+                        height: auto !important;
+                        display: block !important;
+                        margin: 0 auto !important;
+                    }
+
+                    /* Images scaling */
+                    img {
+                        max-width: 90% !important;
+                        height: auto !important;
+                        display: block !important;
+                        margin: 16px auto !important;
+                        border-radius: 6px !important;
+                    }
+
+                    /* Code Card presentation */
+                    .code-block-card {
+                        border: 1px solid #cbd5e1;
+                        border-radius: 8px;
+                        margin: 16px 0;
+                        overflow: hidden;
+                        background: #ffffff;
+                    }
+                    .code-block-header {
+                        background: #f1f5f9;
+                        padding: 6px 12px;
+                        font-size: 8pt;
+                        font-family: monospace;
+                        color: #475569;
+                        border-bottom: 1px solid #cbd5e1;
+                        display: flex;
+                        justify-content: space-between;
+                        align-items: center;
+                    }
+                    pre { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 12px; overflow-x: auto; font-size: 9.5pt; page-break-inside: avoid; }
                     code { font-family: "JetBrains Mono", "Fira Code", monospace; }
-                    table { border-collapse: collapse; width: 100%; margin: 16px 0; }
+
+                    /* Hide interactive buttons in PDF */
+                    .copy-code-btn,
+                    .toggle-view-btn,
+                    .code-block-header .ml-auto,
+                    .html-sandbox-toolbar,
+                    .bubble-btn,
+                    #selectionBubbleToolbar,
+                    #bubbleHeadingMenu {
+                        display: none !important;
+                    }
+
+                    table { border-collapse: collapse; width: 100%; margin: 16px 0; page-break-inside: avoid; }
                     th, td { border: 1px solid #cbd5e1; padding: 8px 12px; }
                     th { background: #f1f5f9; }
-                    blockquote { border-left: 4px solid #4f46e5; margin: 12px 0; padding: 4px 16px; color: #334155; background: #f8fafc; }
-                    .footer { margin-top: 40px; border-top: 1px solid #e2e8f0; padding-top: 10px; font-size: 8pt; color: #94a3b8; display: flex; justify-content: space-between; font-family: monospace; }
+                    blockquote { border-left: 4px solid #4f46e5; margin: 12px 0; padding: 4px 16px; color: #334155; background: #f8fafc; page-break-inside: avoid; }
+                    .footer { margin-top: 40px; border-top: 1px solid #e2e8f0; padding-top: 10px; font-size: 8pt; color: #94a3b8; display: flex; justify-content: space-between; font-family: monospace; break-inside: avoid; }
+
+                    /* Manual Page Breaks */
+                    .page-break,
+                    hr.page-break {
+                        break-after: page !important;
+                        page-break-after: always !important;
+                        height: 0;
+                        margin: 0;
+                        border: none;
+                        visibility: hidden;
+                    }
                 </style>
             </head>
             <body>

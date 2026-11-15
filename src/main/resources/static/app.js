@@ -1,16 +1,31 @@
 // DevVault — Main Application Controller & Orchestrator
-// Linear & Raycast Tech-Noir Architecture with Command Palette (⌘K) & Dark/Light Theming
+// Linear & Raycast Tech-Noir Architecture & Dark/Light Theming
 // Impeccable Craft & UI-UX Pro Max Design System
 
-import { setupEditor, setEditorContent, getEditorContent, focusEditor, updateEditorTheme, applyFormatting, openFindReplace, closeFindReplace } from './editor.js?v=4.0';
-import { renderPreview, copyToClipboard, toggleBlockView } from './markdown.js?v=4.0';
-import { initSidebar, renderSidebar, clearSearch, getSelectedTag, setSelectedTag } from './sidebar.js?v=2.9';
-import { showDialog, initDiagramModal, closeDiagramModal } from './modals.js?v=2.9';
-import { fsSync } from './fsSync.js?v=1.0';
-import { exporter } from './exporter.js?v=1.0';
+import { setupEditor, setEditorContent, getEditorContent, focusEditor, updateEditorTheme, applyFormatting, openFindReplace, closeFindReplace, showPreviewSelectionBubble, hidePreviewSelectionBubble, syncPreviewSelectionToEditor } from './editor.js?v=4.20';
+import { renderPreview, copyToClipboard, toggleBlockView } from './markdown.js?v=4.20';
+import { initSidebar, renderSidebar, clearSearch, getSelectedTag, setSelectedTag } from './sidebar.js?v=4.20';
+import { showDialog, initDiagramModal, closeDiagramModal, openSettingsModal, closeSettingsModal, initSettingsModal, applyEditorTypography } from './modals.js?v=4.20';
+import { fsSync } from './fsSync.js?v=4.20';
+import { exporter } from './exporter.js?v=4.20';
+import { syncService } from './syncService.js?v=4.20';
+import { eventBus } from './events.js?v=4.20';
+
+// Global accessibility for modals & settings
+window.openSettingsModal = openSettingsModal;
+window.renderNotePreviewImmediate = () => {
+    const previewContainer = document.getElementById('preview-container');
+    if (previewContainer) {
+        renderPreview(getEditorContent(), previewContainer);
+    }
+};
+window.closeSettingsModal = closeSettingsModal;
 
 // State Management
 let notes = [];
+window.getNoteCount = () => notes.length;
+window.getNotes = () => notes;
+window.getCurrentNoteId = () => currentNoteId;
 let currentNoteId = null;
 let saveTimeout = null;
 let renderTimeout = null;
@@ -52,15 +67,20 @@ export function setTheme(theme) {
     if (window.mermaid) {
         try {
             mermaid.initialize({ startOnLoad: false, theme: isDark ? 'dark' : 'default' });
-            const activeNote = notes.find(n => n.id === currentNoteId);
-            if (activeNote) {
-                const previewContainer = document.getElementById('preview-container');
-                renderPreview(activeNote.content, previewContainer);
-            }
         } catch (e) {
             // ignore if mermaid not ready
         }
     }
+
+    const activeNote = notes.find(n => n.id === currentNoteId);
+    if (activeNote) {
+        const previewContainer = document.getElementById('preview-container');
+        if (previewContainer) {
+            renderPreview(activeNote.content, previewContainer);
+        }
+    }
+
+    eventBus.emit('theme:changed', { theme: isDark ? 'dark' : 'light', isDark });
 }
 
 export function toggleTheme() {
@@ -200,12 +220,12 @@ async function loadNotes() {
             console.warn("Server API not reachable, falling back to local storage cache", err);
         }
 
-        // 2. Load locally cached notes from storageManager
+        // 2. Load locally cached notes & disk notes via unified syncService
         let localNotes = [];
         try {
-            const storedNotes = await window.storageManager.loadNotes();
-            if (Array.isArray(storedNotes)) {
-                localNotes = storedNotes.map(n => ({
+            const loaded = await syncService.loadAllNotes();
+            if (Array.isArray(loaded)) {
+                localNotes = loaded.map(n => ({
                     ...n,
                     id: String(n.id),
                     cloudId: n.cloudId || (typeof n.id === 'number' || !isNaN(Number(n.id)) ? Number(n.id) : null),
@@ -215,26 +235,7 @@ async function loadNotes() {
                 }));
             }
         } catch (err) {
-            console.warn("Could not load local notes cache", err);
-        }
-
-        // 2b. If local disk folder is linked, read directly from physical disk
-        if (window.fsSync && window.fsSync.isLinked()) {
-            try {
-                const diskNotes = await window.fsSync.readAllNotesFromDisk();
-                if (diskNotes && diskNotes.length > 0) {
-                    diskNotes.forEach(dn => {
-                        const existingIdx = localNotes.findIndex(ln => ln.id === dn.id);
-                        if (existingIdx > -1) {
-                            localNotes[existingIdx] = dn;
-                        } else {
-                            localNotes.push(dn);
-                        }
-                    });
-                }
-            } catch (fsErr) {
-                console.warn("[loadNotes] Could not read disk notes on init:", fsErr);
-            }
+            console.warn("[loadNotes] Could not load local/disk notes via syncService:", err);
         }
 
         // 3. Seamlessly merge server notes and local notes
@@ -303,7 +304,7 @@ async function loadNotes() {
                 isExpanded: true
             };
             notes.push(starterNote);
-            await window.storageManager.saveNote(starterNote);
+            await syncService.saveNote(starterNote);
 
             try {
                 const res = await fetch('/api/pastes', {
@@ -321,14 +322,14 @@ async function loadNotes() {
                     const data = await res.json();
                     starterNote.cloudId = data.id;
                     starterNote.id = String(data.id);
-                    await window.storageManager.saveNote(starterNote);
+                    await syncService.saveNote(starterNote);
                 }
             } catch (e) {}
         }
 
         // Cache all notes locally
         for (const n of notes) {
-            await window.storageManager.saveNote(n);
+            await syncService.saveNote(n);
         }
 
         if (!currentNoteId && notes.length > 0) {
@@ -361,16 +362,7 @@ async function saveNoteContent(id, content) {
         }
     }
 
-    await window.storageManager.saveNote(note);
-
-    // Sync to physical disk folder if linked
-    if (window.fsSync && window.fsSync.isLinked()) {
-        try {
-            await window.fsSync.writeNoteToDisk(note);
-        } catch (fsErr) {
-            console.warn("[fsSync] Auto-save to disk failed:", fsErr);
-        }
-    }
+    await syncService.saveNote(note);
 
     // Sync to backend if cloud-linked or newly saved
     try {
@@ -391,16 +383,7 @@ async function saveNoteContent(id, content) {
             if (res.ok) {
                 const data = await res.json();
                 note.cloudId = data.id;
-                await window.storageManager.saveNote(note);
-
-    // Sync to physical disk folder if linked
-    if (window.fsSync && window.fsSync.isLinked()) {
-        try {
-            await window.fsSync.writeNoteToDisk(note);
-        } catch (fsErr) {
-            console.warn("[fsSync] Auto-save to disk failed:", fsErr);
-        }
-    }
+                await syncService.saveNote(note);
                 window.history.pushState({}, '', `?id=${data.id}`);
                 titleChanged = true;
             }
@@ -423,16 +406,7 @@ async function saveNoteContent(id, content) {
 
 async function saveNoteState(note) {
     note.updatedAt = Date.now();
-    await window.storageManager.saveNote(note);
-
-    // Sync to physical disk folder if linked
-    if (window.fsSync && window.fsSync.isLinked()) {
-        try {
-            await window.fsSync.writeNoteToDisk(note);
-        } catch (fsErr) {
-            console.warn("[fsSync] Auto-save to disk failed:", fsErr);
-        }
-    }
+    await syncService.saveNote(note);
 
     if (note.cloudId) {
         try {
@@ -599,10 +573,7 @@ export async function deleteFolder(folderName) {
         if (!confirmed) return;
 
         for (const note of folderNotes) {
-            await window.storageManager.deleteNote(note.id);
-            if (window.fsSync && window.fsSync.isLinked()) {
-                try { await window.fsSync.deleteNoteFromDisk(note); } catch(e) {}
-            }
+            await syncService.deleteNote(note.id, note);
         }
         notes = notes.filter(n => n.folder !== folderName);
     } else {
@@ -639,16 +610,7 @@ export async function moveNoteToFolder(noteId, targetFolder) {
 
     note.folder = normalizedFolder;
     note.updatedAt = Date.now();
-    await window.storageManager.saveNote(note);
-
-    // Sync to physical disk folder if linked
-    if (window.fsSync && window.fsSync.isLinked()) {
-        try {
-            await window.fsSync.writeNoteToDisk(note);
-        } catch (fsErr) {
-            console.warn("[fsSync] Auto-save to disk failed:", fsErr);
-        }
-    }
+    await syncService.saveNote(note);
 
     if (note.cloudId) {
         try {
@@ -745,7 +707,7 @@ export async function createNewNote(targetFolder = null, initialTitle = null) {
         }
 
         notes.unshift(newNote);
-        await window.storageManager.saveNote(newNote);
+        await syncService.saveNote(newNote);
         await switchNote(newNote.id);
         renderSidebar(notes, currentNoteId, '', customFolders);
         focusEditor();
@@ -829,7 +791,7 @@ export async function addTagToActiveNote(newTag) {
         existing.push(clean);
         activeNote.tags = existing.join(', ');
         activeNote.updatedAt = Date.now();
-        await window.storageManager.saveNote(activeNote);
+        await syncService.saveNote(activeNote);
 
         if (activeNote.cloudId) {
             try {
@@ -867,7 +829,7 @@ export async function removeTagFromActiveNote(tagToRemove) {
 
     activeNote.tags = remaining.join(', ');
     activeNote.updatedAt = Date.now();
-    await window.storageManager.saveNote(activeNote);
+    await syncService.saveNote(activeNote);
 
     if (activeNote.cloudId) {
         try {
@@ -923,16 +885,7 @@ export async function deleteTagGlobal(tagToDelete) {
 
         note.tags = remaining.join(', ');
         note.updatedAt = Date.now();
-        await window.storageManager.saveNote(note);
-
-    // Sync to physical disk folder if linked
-    if (window.fsSync && window.fsSync.isLinked()) {
-        try {
-            await window.fsSync.writeNoteToDisk(note);
-        } catch (fsErr) {
-            console.warn("[fsSync] Auto-save to disk failed:", fsErr);
-        }
-    }
+        await syncService.saveNote(note);
 
         if (note.cloudId) {
             try {
@@ -969,16 +922,7 @@ export async function togglePinNote(id) {
 
     note.isPinned = !note.isPinned;
     note.updatedAt = Date.now();
-    await window.storageManager.saveNote(note);
-
-    // Sync to physical disk folder if linked
-    if (window.fsSync && window.fsSync.isLinked()) {
-        try {
-            await window.fsSync.writeNoteToDisk(note);
-        } catch (fsErr) {
-            console.warn("[fsSync] Auto-save to disk failed:", fsErr);
-        }
-    }
+    await syncService.saveNote(note);
 
     if (note.cloudId) {
         try {
@@ -1074,15 +1018,7 @@ export async function deleteNote(id) {
     if (!isConfirmed) return;
 
     notes = notes.filter(n => String(n.id) !== strId && (!n.cloudId || String(n.cloudId) !== strId));
-    await window.storageManager.deleteNote(id);
-
-    if (noteToDelete && window.fsSync && window.fsSync.isLinked()) {
-        try {
-            await window.fsSync.deleteNoteFromDisk(noteToDelete);
-        } catch (fsErr) {
-            console.warn("[fsSync] Could not delete note on disk", fsErr);
-        }
-    }
+    await syncService.deleteNote(id, noteToDelete);
 
     if (noteToDelete && noteToDelete.cloudId) {
         try {
@@ -1154,7 +1090,13 @@ function handleEditorChange(content) {
 // 3-Way Layout Mode Switcher (Edit | Split | Preview)
 // -----------------------------------------------------
 export function toggleAppMode(mode) {
+    const isMobile = window.innerWidth < 768;
+    // On mobile devices, split view is disabled to prevent squashed unreadable panels
+    if (isMobile && mode === 'split') {
+        mode = currentLayoutMode === 'read' ? 'read' : 'edit';
+    }
     currentLayoutMode = mode;
+
     const editBtn = document.getElementById('modeEditBtn');
     const splitBtn = document.getElementById('modeSplitBtn');
     const readBtn = document.getElementById('modeReadBtn');
@@ -1165,12 +1107,12 @@ export function toggleAppMode(mode) {
     // Reset button base classes
     [editBtn, splitBtn, readBtn].forEach(btn => {
         if (btn) {
-            btn.className = 'px-3 py-1 text-xs font-medium transition-all text-content-muted hover:text-content-primary rounded-md';
+            btn.className = 'px-2.5 sm:px-3 py-1 text-xs font-medium transition-all text-content-muted hover:text-content-primary rounded-md flex items-center gap-1 cursor-pointer';
         }
     });
 
     if (mode === 'edit') {
-        if (editBtn) editBtn.className = 'px-3 py-1 text-xs font-semibold transition-all bg-indigo-600 text-white rounded-md shadow-sm';
+        if (editBtn) editBtn.className = 'px-2.5 sm:px-3 py-1 text-xs font-semibold transition-all bg-indigo-600 text-white rounded-md shadow-sm flex items-center gap-1 cursor-pointer';
         if (editorSection) {
             editorSection.classList.remove('hidden', 'w-1/2');
             editorSection.classList.add('w-full');
@@ -1181,7 +1123,7 @@ export function toggleAppMode(mode) {
         }
         if (resizer) resizer.classList.add('hidden');
     } else if (mode === 'read' || mode === 'preview') {
-        if (readBtn) readBtn.className = 'px-3 py-1 text-xs font-semibold transition-all bg-indigo-600 text-white rounded-md shadow-sm';
+        if (readBtn) readBtn.className = 'px-2.5 sm:px-3 py-1 text-xs font-semibold transition-all bg-indigo-600 text-white rounded-md shadow-sm flex items-center gap-1 cursor-pointer';
         if (editorSection) {
             editorSection.classList.add('hidden');
         }
@@ -1192,8 +1134,8 @@ export function toggleAppMode(mode) {
         }
         if (resizer) resizer.classList.add('hidden');
     } else {
-        // 'split' (default)
-        if (splitBtn) splitBtn.className = 'px-3 py-1 text-xs font-semibold transition-all bg-indigo-600 text-white rounded-md shadow-sm';
+        // 'split' (Tablets & Laptops)
+        if (splitBtn) splitBtn.className = 'hidden md:flex px-2.5 sm:px-3 py-1 text-xs font-semibold transition-all bg-indigo-600 text-white rounded-md shadow-sm items-center gap-1 cursor-pointer';
         if (editorSection) {
             editorSection.classList.remove('hidden', 'w-full');
             editorSection.classList.add('w-1/2');
@@ -1276,6 +1218,79 @@ export function toggleSyncScroll() {
 window.toggleSyncScroll = toggleSyncScroll;
 
 // -----------------------------------------------------
+// Bidirectional Live Preview Selection & Floating Toolbox Sync
+// -----------------------------------------------------
+export function initPreviewSelectionSync() {
+    const previewContainer = document.getElementById('preview-container');
+    const previewViewport = document.getElementById('preview-viewport');
+    if (!previewContainer || !previewViewport) return;
+
+    if (previewContainer._hasPreviewSelectionSync) return;
+    previewContainer._hasPreviewSelectionSync = true;
+
+    let previewSelectionTimeout = null;
+
+    function handlePreviewSelection() {
+        clearTimeout(previewSelectionTimeout);
+        previewSelectionTimeout = setTimeout(() => {
+            const sel = window.getSelection();
+            if (!sel || sel.isCollapsed || !sel.rangeCount) {
+                hidePreviewSelectionBubble();
+                return;
+            }
+
+            const anchorNode = sel.anchorNode;
+            const focusNode = sel.focusNode;
+            if (!anchorNode || !focusNode) return;
+            if (!previewContainer.contains(anchorNode) || !previewContainer.contains(focusNode)) {
+                return;
+            }
+
+            const selectedText = sel.toString();
+            if (!selectedText || !selectedText.trim()) {
+                hidePreviewSelectionBubble();
+                return;
+            }
+
+            const range = sel.getRangeAt(0);
+            const rect = range.getBoundingClientRect();
+            if (rect.width === 0 && rect.height === 0) return;
+
+            const blockEl = (anchorNode.nodeType === Node.ELEMENT_NODE ? anchorNode : anchorNode.parentElement)
+                ?.closest('[data-source-line], h1, h2, h3, h4, h5, h6, p, li, blockquote, tr, td, th, pre');
+
+            // 1. Synchronize matching text selection in CodeMirror and smoothly scroll editor into view
+            syncPreviewSelectionToEditor(selectedText, blockEl);
+
+            // 2. Open floating bubble toolbox directly anchored above preview selection
+            showPreviewSelectionBubble(rect);
+        }, 20);
+    }
+
+    previewContainer.addEventListener('mouseup', handlePreviewSelection);
+    previewContainer.addEventListener('keyup', handlePreviewSelection);
+
+    // Keep floating toolbox firmly positioned over preview text while scrolling preview viewport
+    previewViewport.addEventListener('scroll', () => {
+        const sel = window.getSelection();
+        if (sel && !sel.isCollapsed && sel.rangeCount > 0) {
+            const anchorNode = sel.anchorNode;
+            if (anchorNode && previewContainer.contains(anchorNode)) {
+                const range = sel.getRangeAt(0);
+                const rect = range.getBoundingClientRect();
+                const viewportRect = previewViewport.getBoundingClientRect();
+                if (rect.bottom < viewportRect.top || rect.top > viewportRect.bottom) {
+                    hidePreviewSelectionBubble();
+                } else {
+                    showPreviewSelectionBubble(rect);
+                }
+            }
+        }
+    }, { passive: true });
+}
+window.initPreviewSelectionSync = initPreviewSelectionSync;
+
+// -----------------------------------------------------
 // Notion-Style Document Page Width Controller (Standard 840px / Full 100%)
 // -----------------------------------------------------
 export const DEFAULT_PAGE_WIDTH = 840;
@@ -1334,444 +1349,7 @@ export function togglePreviewWidth() {
 }
 window.togglePreviewWidth = togglePreviewWidth;
 
-// -----------------------------------------------------
-// Linear & Raycast ⌘K Command Palette Controller
-// -----------------------------------------------------
-let isCmdPaletteOpen = false;
-let cmdPaletteSelectedIndex = 0;
-let cmdPaletteItems = [];
 
-export function openCommandPalette() {
-    const overlay = document.getElementById('cmdPaletteOverlay');
-    const modal = document.getElementById('cmdPaletteModal');
-    const input = document.getElementById('cmdPaletteInput');
-
-    if (!overlay || !modal || !input) return;
-
-    isCmdPaletteOpen = true;
-    overlay.classList.remove('hidden');
-    // Trigger transition
-    requestAnimationFrame(() => {
-        overlay.classList.remove('opacity-0');
-        modal.classList.remove('scale-95');
-        modal.classList.add('scale-100');
-    });
-
-    input.value = '';
-    cmdPaletteSelectedIndex = 0;
-    renderCommandPaletteResults('');
-    input.focus();
-}
-
-export function closeCommandPalette() {
-    const overlay = document.getElementById('cmdPaletteOverlay');
-    const modal = document.getElementById('cmdPaletteModal');
-
-    if (!overlay || !modal) return;
-
-    isCmdPaletteOpen = false;
-    overlay.classList.add('opacity-0');
-    modal.classList.remove('scale-100');
-    modal.classList.add('scale-95');
-
-    setTimeout(() => {
-        overlay.classList.add('hidden');
-    }, 200);
-}
-
-function getAvailableActions() {
-    const activeNote = notes.find(n => n.id === currentNoteId);
-    const isPinned = activeNote ? !!activeNote.isPinned : false;
-
-    return [
-        {
-            type: 'action',
-            id: 'action_new_note',
-            title: 'Create New Note / File',
-            subtitle: 'Create standalone note instantly',
-            icon: 'fa-solid fa-file-circle-plus text-indigo-400',
-            shortcut: 'Alt+N',
-            run: () => createNewNote('Standalone')
-        },
-        {
-            type: 'action',
-            id: 'action_new_folder',
-            title: 'Create New Folder',
-            subtitle: 'Create a categorized folder directory',
-            icon: 'fa-solid fa-folder-plus text-purple-400',
-            shortcut: '',
-            run: () => openCreateItemModal('folder')
-        },
-        {
-            type: 'action',
-            id: 'action_mode_split',
-            title: 'Switch to Split View',
-            subtitle: 'Side-by-side Markdown editor & live preview',
-            icon: 'fa-solid fa-columns text-indigo-400',
-            shortcut: '',
-            run: () => toggleAppMode('split')
-        },
-        {
-            type: 'action',
-            id: 'action_mode_edit',
-            title: 'Switch to Editor Only',
-            subtitle: 'Distraction-free Markdown writing mode',
-            icon: 'fa-solid fa-pen text-indigo-400',
-            shortcut: '',
-            run: () => toggleAppMode('edit')
-        },
-        {
-            type: 'action',
-            id: 'action_mode_preview',
-            title: 'Switch to Preview Only',
-            subtitle: 'Full-screen formatted document reading mode',
-            icon: 'fa-regular fa-eye text-emerald-400',
-            shortcut: '',
-            run: () => toggleAppMode('preview')
-        },
-        {
-            type: 'action',
-            id: 'action_toggle_theme',
-            title: 'Toggle Dark / Light Theme',
-            subtitle: `Switch to ${getSavedTheme() === 'dark' ? 'Light' : 'Dark'} mode`,
-            icon: 'fa-solid fa-circle-half-stroke text-amber-400',
-            shortcut: '',
-            run: () => toggleTheme()
-        },
-        {
-            type: 'action',
-            id: 'action_toggle_pin',
-            title: isPinned ? 'Unpin Active Note' : 'Pin Active Note to Top',
-            subtitle: isPinned ? 'Remove from pinned favorites' : 'Keep pinned at top of sidebar',
-            icon: 'fa-solid fa-thumbtack text-amber-400',
-            shortcut: '',
-            run: () => {
-                if (currentNoteId) togglePinNote(currentNoteId);
-            }
-        },
-        {
-            type: 'action',
-            id: 'action_delete_active_note',
-            title: 'Delete Active Note Permanently',
-            subtitle: activeNote ? `Delete "${activeNote.title}" with verification` : 'Permanently remove current note',
-            icon: 'fa-regular fa-trash-can text-rose-400',
-            shortcut: 'Alt+⌫',
-            run: () => {
-                if (currentNoteId) deleteNote(currentNoteId);
-            }
-        },
-        {
-            type: 'action',
-            id: 'action_theme_cosmos',
-            title: 'Color Grade: Cosmos (Midnight)',
-            subtitle: 'Gamma Midnight — Deep space obsidian & electric indigo',
-            icon: 'fa-solid fa-palette text-indigo-400',
-            shortcut: 'Theme',
-            run: () => setColorGrade('cosmos')
-        },
-        {
-            type: 'action',
-            id: 'action_theme_emerald',
-            title: 'Color Grade: Emerald Oasis',
-            subtitle: 'Gamma Oasis — Evergreen moss, mint & dark forest',
-            icon: 'fa-solid fa-palette text-emerald-400',
-            shortcut: 'Theme',
-            run: () => setColorGrade('emerald')
-        },
-        {
-            type: 'action',
-            id: 'action_theme_ember',
-            title: 'Color Grade: Ember Sunset',
-            subtitle: 'Gamma Ember — Volcanic smoke charcoal & molten amber flame',
-            icon: 'fa-solid fa-palette text-orange-400',
-            shortcut: 'Theme',
-            run: () => setColorGrade('ember')
-        },
-        {
-            type: 'action',
-            id: 'action_theme_nordic',
-            title: 'Color Grade: Nordic Glacier',
-            subtitle: 'Gamma Ocean — Deep arctic abyss & electric glacier cyan',
-            icon: 'fa-solid fa-palette text-cyan-400',
-            shortcut: 'Theme',
-            run: () => setColorGrade('nordic')
-        },
-        {
-            type: 'action',
-            id: 'action_theme_editorial',
-            title: 'Color Grade: Editorial Paper',
-            subtitle: 'Gamma Minimalist — Archival vintage ivory & bespoke newsprint',
-            icon: 'fa-solid fa-palette text-zinc-300',
-            shortcut: 'Theme',
-            run: () => setColorGrade('editorial')
-        },
-        {
-            type: 'action',
-            id: 'action_page_default',
-            title: 'Page View: Reset to Default (840px)',
-            subtitle: 'Standard centered document reading view',
-            icon: 'fa-solid fa-file-lines text-accent-light',
-            shortcut: 'Page',
-            run: () => resetPageDefaultWidth()
-        },
-        {
-            type: 'action',
-            id: 'action_page_compact',
-            title: 'Page View: Compact (680px)',
-            subtitle: 'Narrow focused reading & distraction-free writing',
-            icon: 'fa-solid fa-compress text-accent-light',
-            shortcut: 'Page',
-            run: () => setPageWidth(680)
-        },
-        {
-            type: 'action',
-            id: 'action_page_wide',
-            title: 'Page View: Wide (1080px)',
-            subtitle: 'Wide canvas for large tables, side-by-side math & diagrams',
-            icon: 'fa-solid fa-expand text-accent-light',
-            shortcut: 'Page',
-            run: () => setPageWidth(1080)
-        },
-        {
-            type: 'action',
-            id: 'action_page_full',
-            title: 'Page View: Full Bleed (100%)',
-            subtitle: 'Edge-to-edge unrestricted markdown view',
-            icon: 'fa-solid fa-arrows-left-right text-accent-light',
-            shortcut: 'Page',
-            run: () => setPageWidth('full')
-        },
-        {
-            type: 'action',
-            id: 'action_link_local_folder',
-            title: 'Link Local PC Folder (1:1 Disk Mirror)',
-            subtitle: 'Directly sync notes to physical folder on your computer',
-            icon: 'fa-regular fa-folder-open text-emerald-400',
-            shortcut: 'Ctrl+S',
-            run: () => connectLocalFolder()
-        },
-        {
-            type: 'action',
-            id: 'action_export_pdf',
-            title: 'Export: Formatted PDF Document (.pdf)',
-            subtitle: 'Print-style live verification sheet & download',
-            icon: 'fa-regular fa-file-pdf text-rose-400',
-            shortcut: 'Export',
-            run: () => {
-                const activeNote = notes.find(n => n.id === currentNoteId);
-                if (window.exporter) window.exporter.openPreview('pdf', activeNote, notes);
-            }
-        },
-        {
-            type: 'action',
-            id: 'action_export_docx',
-            title: 'Export: Word Document (.docx)',
-            subtitle: 'Formatted Word document with headings & code blocks',
-            icon: 'fa-regular fa-file-word text-blue-400',
-            shortcut: 'Export',
-            run: () => {
-                const activeNote = notes.find(n => n.id === currentNoteId);
-                if (window.exporter) window.exporter.openPreview('docx', activeNote, notes);
-            }
-        },
-        {
-            type: 'action',
-            id: 'action_export_png',
-            title: 'Export: Long Full-Page Image (.png)',
-            subtitle: 'Continuous high-resolution rendered note capture',
-            icon: 'fa-regular fa-image text-emerald-400',
-            shortcut: 'Export',
-            run: () => {
-                const activeNote = notes.find(n => n.id === currentNoteId);
-                if (window.exporter) window.exporter.openPreview('png', activeNote, notes);
-            }
-        },
-        {
-            type: 'action',
-            id: 'action_export_zip',
-            title: 'Export: Full Vault Archive (.zip)',
-            subtitle: 'Complete 1:1 backup of all folders and markdown files',
-            icon: 'fa-solid fa-file-zipper text-amber-400',
-            shortcut: 'Export',
-            run: () => {
-                const activeNote = notes.find(n => n.id === currentNoteId);
-                if (window.exporter) window.exporter.openPreview('zip', activeNote, notes);
-            }
-        },
-        {
-            type: 'action',
-            id: 'action_export_md',
-            title: 'Export: Raw Markdown (.md)',
-            subtitle: 'Markdown note with YAML frontmatter metadata',
-            icon: 'fa-brands fa-markdown text-purple-400',
-            shortcut: 'Export',
-            run: () => {
-                const activeNote = notes.find(n => n.id === currentNoteId);
-                if (window.exporter) window.exporter.openPreview('md', activeNote, notes);
-            }
-        },
-        {
-            type: 'action',
-            id: 'action_exit_app',
-            title: 'Exit / Reset Workspace (Zero Footprint)',
-            subtitle: 'Save to local folder or purge temporary browser memory',
-            icon: 'fa-solid fa-door-open text-rose-400',
-            shortcut: 'Exit',
-            run: () => openExitGuardModal()
-        }
-    ];
-}
-
-function renderCommandPaletteResults(filterQuery = '') {
-    const resultsContainer = document.getElementById('cmdPaletteResults');
-    if (!resultsContainer) return;
-
-    resultsContainer.innerHTML = '';
-    const q = (filterQuery || '').trim().toLowerCase();
-
-    // 1. Actions matching query
-    const actions = getAvailableActions().filter(a =>
-        a.title.toLowerCase().includes(q) || a.subtitle.toLowerCase().includes(q)
-    );
-
-    // 2. Notes matching query
-    const matchedNotes = notes.filter(n =>
-        (n.title && n.title.toLowerCase().includes(q)) ||
-        (n.content && n.content.toLowerCase().includes(q)) ||
-        (n.tags && n.tags.toLowerCase().includes(q)) ||
-        (n.folder && n.folder.toLowerCase().includes(q))
-    ).map(n => ({
-        type: 'note',
-        id: n.id,
-        title: n.title || 'Untitled Note',
-        subtitle: `Folder: ${n.folder || 'General'}${n.tags ? ` • #${n.tags}` : ''}`,
-        icon: n.isPinned ? 'fa-solid fa-thumbtack text-amber-400' : 'fa-regular fa-file-lines text-content-muted',
-        shortcut: n.folder || 'General',
-        run: () => switchNote(n.id)
-    }));
-
-    cmdPaletteItems = [...actions, ...matchedNotes];
-
-    if (cmdPaletteItems.length === 0) {
-        resultsContainer.innerHTML = `
-            <div class="py-8 text-center text-xs text-content-muted font-sans">
-                <i class="fa-solid fa-magnifying-glass mb-2 block text-lg opacity-40"></i>
-                No commands or notes found matching "${filterQuery}"
-            </div>
-        `;
-        return;
-    }
-
-    // Keep selectedIndex within bounds
-    if (cmdPaletteSelectedIndex >= cmdPaletteItems.length) {
-        cmdPaletteSelectedIndex = 0;
-    }
-
-    // Render Actions Group
-    if (actions.length > 0) {
-        const actionHeader = document.createElement('div');
-        actionHeader.className = 'px-3 pt-2 pb-1 text-[10px] font-bold text-content-muted uppercase tracking-wider font-mono';
-        actionHeader.textContent = 'Commands & Actions';
-        resultsContainer.appendChild(actionHeader);
-
-        actions.forEach((item) => {
-            const index = cmdPaletteItems.indexOf(item);
-            resultsContainer.appendChild(createPaletteRow(item, index));
-        });
-    }
-
-    // Render Notes Group
-    if (matchedNotes.length > 0) {
-        const notesHeader = document.createElement('div');
-        notesHeader.className = 'px-3 pt-3 pb-1 text-[10px] font-bold text-content-muted uppercase tracking-wider font-mono';
-        notesHeader.textContent = 'Jump to Note';
-        resultsContainer.appendChild(notesHeader);
-
-        matchedNotes.forEach((item) => {
-            const index = cmdPaletteItems.indexOf(item);
-            resultsContainer.appendChild(createPaletteRow(item, index));
-        });
-    }
-}
-
-function createPaletteRow(item, index) {
-    const isSelected = index === cmdPaletteSelectedIndex;
-
-    const row = document.createElement('div');
-    row.className = `flex items-center justify-between px-3 py-2 rounded-xl cursor-pointer text-xs transition-colors select-none ${
-        isSelected 
-            ? 'bg-accent-subtle border border-accent/40 text-content-primary shadow-sm' 
-            : 'text-content-secondary hover:bg-white/5 hover:text-content-primary border border-transparent'
-    }`;
-
-    const left = document.createElement('div');
-    left.className = 'flex items-center gap-3 overflow-hidden flex-1 min-w-0';
-
-    const icon = document.createElement('i');
-    icon.className = `${item.icon} text-xs shrink-0 w-4 text-center text-accent-light`;
-
-    const info = document.createElement('div');
-    info.className = 'flex flex-col truncate min-w-0';
-
-    const title = document.createElement('span');
-    title.className = `truncate font-medium text-xs ${isSelected ? 'text-content-primary' : 'text-content-secondary'}`;
-    title.textContent = item.title;
-
-    const subtitle = document.createElement('span');
-    subtitle.className = 'truncate text-[11px] text-content-muted font-sans';
-    subtitle.textContent = item.subtitle;
-
-    info.appendChild(title);
-    info.appendChild(subtitle);
-    left.appendChild(icon);
-    left.appendChild(info);
-
-    row.appendChild(left);
-
-    if (item.shortcut) {
-        const badge = document.createElement('span');
-        badge.className = 'text-[10px] font-mono px-2 py-0.5 rounded bg-card border border-border-subtle text-content-muted shrink-0 ml-2';
-        badge.textContent = item.shortcut;
-        row.appendChild(badge);
-    }
-
-    row.onclick = () => {
-        closeCommandPalette();
-        item.run();
-    };
-
-    return row;
-}
-
-function updatePaletteSelection() {
-    const resultsContainer = document.getElementById('cmdPaletteResults');
-    if (!resultsContainer) return;
-
-    const rows = resultsContainer.querySelectorAll('.cursor-pointer');
-    rows.forEach((r, idx) => {
-        if (idx === cmdPaletteSelectedIndex) {
-            r.className = 'flex items-center justify-between px-3 py-2 rounded-xl cursor-pointer text-xs transition-colors select-none bg-accent-subtle border border-accent/40 text-content-primary shadow-sm';
-            r.scrollIntoView({ block: 'nearest' });
-        } else {
-            r.className = 'flex items-center justify-between px-3 py-2 rounded-xl cursor-pointer text-xs transition-colors select-none text-content-secondary hover:bg-white/5 hover:text-content-primary border border-transparent';
-        }
-    });
-}
-
-function executePaletteSelection() {
-    if (cmdPaletteItems.length > 0 && cmdPaletteItems[cmdPaletteSelectedIndex]) {
-        const item = cmdPaletteItems[cmdPaletteSelectedIndex];
-        closeCommandPalette();
-        item.run();
-    }
-}
-
-// -----------------------------------------------------
-// Interactive Page Resize Drag Handles
-// -----------------------------------------------------
-function initPageResizeHandles() {
-    // Deprecated in favor of clean 1-click #pageWidthToggleBtn
-}
 
 // -----------------------------------------------------
 // Local Disk Folder Sync & Multi-Format Export Controller
@@ -1851,7 +1429,7 @@ export async function syncWithDiskNow() {
 
             // Persist to session storage
             for (const n of notes) {
-                await window.storageManager.saveNote(n);
+                await syncService.saveNote(n);
             }
 
             // Update customFolders
@@ -1923,7 +1501,7 @@ export async function connectLocalFolder() {
 
         // 2. Persist to storageManager so F5 retains all notes
         for (const n of notes) {
-            await window.storageManager.saveNote(n);
+            await syncService.saveNote(n);
         }
 
         // 3. Update customFolders based on actual subdirectories found
@@ -2028,7 +1606,7 @@ function initExitGuardModal() {
                 'Confirm Zero-Footprint Exit'
             );
             if (confirmed) {
-                await window.storageManager.purgeSessionData();
+                await syncService.purgeSession();
                 if (window.fsSync) await window.fsSync.disconnectFolder();
                 window.location.reload();
             }
@@ -2216,16 +1794,7 @@ async function initApp() {
             if (!note) return;
             note.title = e.target.value.trim() || 'Untitled Note';
             note.updatedAt = Date.now();
-            await window.storageManager.saveNote(note);
-
-    // Sync to physical disk folder if linked
-    if (window.fsSync && window.fsSync.isLinked()) {
-        try {
-            await window.fsSync.writeNoteToDisk(note);
-        } catch (fsErr) {
-            console.warn("[fsSync] Auto-save to disk failed:", fsErr);
-        }
-    }
+            await syncService.saveNote(note);
             if (note.cloudId) {
                 try {
                     await fetch(`/api/pastes/${note.cloudId}`, {
@@ -2301,6 +1870,9 @@ async function initApp() {
         });
     }
 
+    // Bidirectional Preview Selection & Floating Toolbox Sync
+    initPreviewSelectionSync();
+
     const pinBtn = document.getElementById('pinNoteBtn');
     if (pinBtn) {
         pinBtn.addEventListener('click', () => {
@@ -2331,53 +1903,76 @@ async function initApp() {
         });
     }
 
-    // 5. Command Palette Wiring
-    const cmdPaletteBtn = document.getElementById('cmdPaletteTriggerBtn');
-    if (cmdPaletteBtn) {
-        cmdPaletteBtn.addEventListener('click', openCommandPalette);
-    }
 
-    const cmdPaletteOverlay = document.getElementById('cmdPaletteOverlay');
-    if (cmdPaletteOverlay) {
-        cmdPaletteOverlay.addEventListener('click', (e) => {
-            if (e.target === cmdPaletteOverlay) {
-                closeCommandPalette();
-            }
-        });
-    }
-
-    const cmdPaletteInput = document.getElementById('cmdPaletteInput');
-    if (cmdPaletteInput) {
-        cmdPaletteInput.addEventListener('input', (e) => {
-            cmdPaletteSelectedIndex = 0;
-            renderCommandPaletteResults(e.target.value);
-        });
-
-        cmdPaletteInput.addEventListener('keydown', (e) => {
-            if (e.key === 'ArrowDown') {
-                e.preventDefault();
-                if (cmdPaletteItems.length > 0) {
-                    cmdPaletteSelectedIndex = (cmdPaletteSelectedIndex + 1) % cmdPaletteItems.length;
-                    updatePaletteSelection();
-                }
-            } else if (e.key === 'ArrowUp') {
-                e.preventDefault();
-                if (cmdPaletteItems.length > 0) {
-                    cmdPaletteSelectedIndex = (cmdPaletteSelectedIndex - 1 + cmdPaletteItems.length) % cmdPaletteItems.length;
-                    updatePaletteSelection();
-                }
-            } else if (e.key === 'Enter') {
-                e.preventDefault();
-                executePaletteSelection();
-            } else if (e.key === 'Escape') {
-                e.preventDefault();
-                closeCommandPalette();
-            }
-        });
-    }
 
     // 6. Initialize Modals
     initDiagramModal();
+    initSettingsModal();
+
+    // Settings Modal Triggers & Event Handlers
+    const settingsBtn = document.getElementById('settingsTriggerBtn');
+    if (settingsBtn) {
+        settingsBtn.addEventListener('click', () => openSettingsModal());
+    }
+
+    const settingsThemeLightBtn = document.getElementById('settingsThemeLightBtn');
+    if (settingsThemeLightBtn) {
+        settingsThemeLightBtn.addEventListener('click', () => setTheme('light'));
+    }
+
+    const settingsThemeDarkBtn = document.getElementById('settingsThemeDarkBtn');
+    if (settingsThemeDarkBtn) {
+        settingsThemeDarkBtn.addEventListener('click', () => setTheme('dark'));
+    }
+
+    document.querySelectorAll('.settings-grade-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const grade = btn.dataset.grade;
+            if (grade) {
+                setColorGrade(grade);
+                openSettingsModal('appearance');
+            }
+        });
+    });
+
+    const settingsOpenFindBtn = document.getElementById('settingsOpenFindBtn');
+    if (settingsOpenFindBtn) {
+        settingsOpenFindBtn.addEventListener('click', () => {
+            closeSettingsModal();
+            openFindReplace();
+        });
+    }
+
+    const settingsLinkFolderBtn = document.getElementById('settingsLinkFolderBtn');
+    if (settingsLinkFolderBtn) {
+        settingsLinkFolderBtn.addEventListener('click', () => {
+            closeSettingsModal();
+            const folderPill = document.getElementById('folderStatusPill');
+            if (folderPill) folderPill.click();
+        });
+    }
+
+    const settingsSyncNowBtn = document.getElementById('settingsSyncNowBtn');
+    if (settingsSyncNowBtn) {
+        settingsSyncNowBtn.addEventListener('click', () => {
+            const syncBtn = document.getElementById('syncFolderNowBtn');
+            if (syncBtn) syncBtn.click();
+        });
+    }
+
+    const settingsResetWorkspaceBtn = document.getElementById('settingsResetWorkspaceBtn');
+    if (settingsResetWorkspaceBtn) {
+        settingsResetWorkspaceBtn.addEventListener('click', () => {
+            closeSettingsModal();
+            openExitGuardModal();
+        });
+    }
+
+    // Apply saved editor typography (Font family, size & dual scope preview sync)
+    const savedFontFamily = localStorage.getItem('devvault_editor_font_family') || "'JetBrains Mono', 'Fira Code', monospace";
+    const savedFontSize = parseInt(localStorage.getItem('devvault_editor_font_size') || '14', 10);
+    const savedSyncPreview = localStorage.getItem('devvault_sync_preview_typography') !== 'false';
+    applyEditorTypography(savedFontFamily, savedFontSize, savedSyncPreview);
 
     // 7. Split-Screen Resizer
     const resizer = document.getElementById('resizer');
@@ -2417,13 +2012,13 @@ async function initApp() {
     // 8. Preview Interactive Element Delegation
     if (previewContainer) {
         previewContainer.addEventListener('click', (e) => {
-            if (e.target.matches('.toggle-view-btn')) {
-                const btn = e.target;
-                const rawId = btn.getAttribute('data-raw-id');
-                const prevId = btn.getAttribute('data-prev-id');
-                const mode = btn.getAttribute('data-mode');
+            const toggleBtn = e.target.closest('.toggle-view-btn');
+            if (toggleBtn) {
+                const rawId = toggleBtn.getAttribute('data-raw-id');
+                const prevId = toggleBtn.getAttribute('data-prev-id');
+                const mode = toggleBtn.getAttribute('data-mode');
                 if (rawId && prevId && mode) {
-                    toggleBlockView(btn, rawId, prevId, mode);
+                    toggleBlockView(toggleBtn, rawId, prevId, mode);
                 }
                 return;
             }
@@ -2444,6 +2039,20 @@ async function initApp() {
             }
         });
     }
+
+    // 9. Dynamic Screen-Aware Responsive Initial Layout Mode
+    if (window.innerWidth < 768) {
+        toggleAppMode('edit');
+    } else {
+        toggleAppMode('split');
+    }
+
+    window.addEventListener('resize', () => {
+        const isMobile = window.innerWidth < 768;
+        if (isMobile && currentLayoutMode === 'split') {
+            toggleAppMode('edit');
+        }
+    });
 }
 
 // Ensure initApp runs whether DOMContentLoaded has already fired or not
@@ -2464,14 +2073,10 @@ window.addEventListener('beforeunload', (e) => {
 });
 
 document.addEventListener('keydown', async (e) => {
-    // ⌘K or Ctrl+K: Open Command Palette
-    if ((e.ctrlKey || e.metaKey) && (e.key === 'k' || e.key === 'K')) {
+    // ⌘, or Ctrl+,: Open Settings & Preferences
+    if ((e.ctrlKey || e.metaKey) && (e.key === ',' || e.key === '<')) {
         e.preventDefault();
-        if (isCmdPaletteOpen) {
-            closeCommandPalette();
-        } else {
-            openCommandPalette();
-        }
+        openSettingsModal();
         return;
     }
 
@@ -2504,7 +2109,7 @@ document.addEventListener('keydown', async (e) => {
     }
 
     // Editor Formatting Shortcuts (Ctrl+B, Ctrl+I, Ctrl+E, Ctrl+Shift+X)
-    if ((e.ctrlKey || e.metaKey) && !e.altKey && !isCmdPaletteOpen) {
+    if ((e.ctrlKey || e.metaKey) && !e.altKey) {
         const key = e.key.toLowerCase();
         if (key === 'b') {
             e.preventDefault();
@@ -2550,7 +2155,7 @@ document.addEventListener('keydown', async (e) => {
 
     // Alt+Backspace or Ctrl+Shift+D: Delete current active note with rich cross-verification
     const isEditingInput = document.activeElement && (document.activeElement.tagName === 'INPUT' || document.activeElement.tagName === 'TEXTAREA');
-    if (((e.altKey && e.key === 'Backspace' && !isEditingInput) || ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === 'D' || e.key === 'd'))) && !isCmdPaletteOpen) {
+    if ((e.altKey && e.key === 'Backspace' && !isEditingInput) || ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === 'D' || e.key === 'd'))) {
         e.preventDefault();
         if (currentNoteId) {
             deleteNote(currentNoteId);
@@ -2565,8 +2170,13 @@ document.addEventListener('keydown', async (e) => {
         return;
     }
 
-    // Escape: Close Command Palette or Create Item modal or diagram modal or palette popover or clear search
+    // Escape: Close Settings or Create Item modal or diagram modal or palette popover or clear search
     if (e.key === 'Escape') {
+        const settingsOverlay = document.getElementById('settingsOverlay');
+        if (settingsOverlay && !settingsOverlay.classList.contains('hidden')) {
+            closeSettingsModal();
+            return;
+        }
         const createItemOverlay = document.getElementById('createItemOverlay');
         if (createItemOverlay && !createItemOverlay.classList.contains('hidden')) {
             closeCreateItemModal();
@@ -2575,10 +2185,6 @@ document.addEventListener('keydown', async (e) => {
         const themePalettePopover = document.getElementById('themePalettePopover');
         if (themePalettePopover && !themePalettePopover.classList.contains('hidden')) {
             themePalettePopover.classList.add('hidden');
-            return;
-        }
-        if (isCmdPaletteOpen) {
-            closeCommandPalette();
             return;
         }
         if (window.exporter) {

@@ -135,3 +135,4 @@ class StorageManager {
 
 const storageManager = new StorageManager();
 window.storageManager = storageManager;
+export { storageManager, StorageManager };

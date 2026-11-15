@@ -12,13 +12,19 @@ export function initSidebar(cbs = {}) {
     // 1. New Note Button
     const newBtn = document.getElementById('newNoteBtn');
     if (newBtn && callbacks.onNewNote) {
-        newBtn.addEventListener('click', () => callbacks.onNewNote(null));
+        newBtn.addEventListener('click', () => {
+            closeSidebarMobile();
+            callbacks.onNewNote(null);
+        });
     }
 
     // 1b. Quick Add Note Button next to 'Your Notes' header
     const quickAddBtn = document.getElementById('quickAddNoteBtn');
     if (quickAddBtn && callbacks.onNewNote) {
-        quickAddBtn.addEventListener('click', () => callbacks.onNewNote(''));
+        quickAddBtn.addEventListener('click', () => {
+            closeSidebarMobile();
+            callbacks.onNewNote('');
+        });
     }
 
     // 2. New Folder Button
@@ -59,14 +65,41 @@ export function initSidebar(cbs = {}) {
         });
     }
 
-    // 4. Sidebar Toggle Open/Close
+    // 4. Sidebar Toggle Open/Close with Mobile Drawer & Backdrop Support
     const sidebarToggleBtn = document.getElementById('sidebarToggle');
     const sidebar = document.getElementById('sidebar');
-    let isSidebarOpen = true;
+    const backdrop = document.getElementById('sidebarBackdrop');
+    let isSidebarOpen = window.innerWidth >= 768;
 
-    if (sidebarToggleBtn && sidebar) {
-        sidebarToggleBtn.addEventListener('click', () => {
-            isSidebarOpen = !isSidebarOpen;
+    function syncSidebarUI() {
+        const isMobile = window.innerWidth < 768;
+        if (!sidebar) return;
+
+        if (isMobile) {
+            sidebar.classList.remove('w-0', 'w-64');
+            if (isSidebarOpen) {
+                sidebar.classList.remove('-translate-x-full');
+                sidebar.classList.add('translate-x-0', 'shadow-2xl');
+                sidebar.removeAttribute('inert');
+                if (backdrop) {
+                    backdrop.classList.remove('hidden');
+                    setTimeout(() => backdrop.classList.remove('opacity-0'), 10);
+                }
+            } else {
+                sidebar.classList.add('-translate-x-full');
+                sidebar.classList.remove('translate-x-0', 'shadow-2xl');
+                sidebar.setAttribute('inert', '');
+                if (backdrop) {
+                    backdrop.classList.add('opacity-0');
+                    setTimeout(() => backdrop.classList.add('hidden'), 200);
+                }
+            }
+        } else {
+            // Desktop/Laptop: regular side panel
+            if (backdrop) {
+                backdrop.classList.add('hidden', 'opacity-0');
+            }
+            sidebar.classList.remove('shadow-2xl');
             if (isSidebarOpen) {
                 sidebar.classList.remove('w-0', '-translate-x-full');
                 sidebar.classList.add('w-64', 'translate-x-0');
@@ -76,7 +109,45 @@ export function initSidebar(cbs = {}) {
                 sidebar.classList.add('w-0', '-translate-x-full');
                 sidebar.setAttribute('inert', '');
             }
+        }
+    }
+
+    window.closeSidebarMobile = () => {
+        if (window.innerWidth < 768 && isSidebarOpen) {
+            isSidebarOpen = false;
+            syncSidebarUI();
+        }
+    };
+
+    if (sidebarToggleBtn && sidebar) {
+        sidebarToggleBtn.addEventListener('click', () => {
+            isSidebarOpen = !isSidebarOpen;
+            syncSidebarUI();
         });
+    }
+
+    if (backdrop) {
+        backdrop.addEventListener('click', () => {
+            isSidebarOpen = false;
+            syncSidebarUI();
+        });
+    }
+
+    window.addEventListener('resize', () => {
+        const isMobile = window.innerWidth < 768;
+        if (!isMobile && !isSidebarOpen) {
+            isSidebarOpen = true; // Auto-open when expanding to desktop
+        }
+        syncSidebarUI();
+    });
+
+    // Run initial synchronization
+    syncSidebarUI();
+}
+
+export function closeSidebarMobile() {
+    if (typeof window.closeSidebarMobile === 'function') {
+        window.closeSidebarMobile();
     }
 }
 
@@ -122,10 +193,10 @@ function renderTagChips(notes, currentNoteId) {
     // '#all' Chip
     const allChip = document.createElement('button');
     const isAllActive = selectedTag === '';
-    allChip.className = `px-2 py-0.5 rounded-full font-mono text-[10px] shrink-0 transition-all ${
+    allChip.className = `px-2 py-0.5 rounded-full font-mono text-[10px] shrink-0 cursor-pointer active:scale-95 transition-all ${
         isAllActive 
             ? 'bg-indigo-600 text-white font-semibold shadow-sm shadow-indigo-600/30' 
-            : 'bg-card border border-border-subtle text-content-secondary hover:text-content-primary hover:border-border-strong'
+            : 'bg-card border border-border-subtle text-content-secondary hover:text-content-primary hover:bg-black/5 dark:hover:bg-white/10 hover:border-border-strong'
     }`;
     allChip.textContent = '#all';
     allChip.onclick = () => {
@@ -141,7 +212,7 @@ function renderTagChips(notes, currentNoteId) {
         chip.className = `group/chip flex items-center gap-1.5 px-2 py-0.5 rounded-full font-mono text-[10px] shrink-0 transition-all cursor-pointer ${
             isTagActive 
                 ? 'bg-indigo-600 text-white font-semibold shadow-sm shadow-indigo-600/30' 
-                : 'bg-card border border-border-subtle text-content-secondary hover:text-content-primary hover:border-border-strong'
+                : 'bg-card border border-border-subtle text-content-secondary hover:text-content-primary hover:bg-black/5 dark:hover:bg-white/10 hover:border-border-strong'
         }`;
 
         const labelSpan = document.createElement('span');
@@ -155,7 +226,7 @@ function renderTagChips(notes, currentNoteId) {
         // Delete tag button (cross icon)
         const delBtn = document.createElement('button');
         delBtn.type = 'button';
-        delBtn.className = `w-3.5 h-3.5 rounded-full flex items-center justify-center text-[8px] transition-all ${
+        delBtn.className = `w-3.5 h-3.5 rounded-full flex items-center justify-center text-[8px] cursor-pointer active:scale-90 transition-all ${
             isTagActive 
                 ? 'text-white/70 hover:text-white hover:bg-black/20' 
                 : 'text-content-muted hover:text-rose-400 hover:bg-rose-500/10'
@@ -192,7 +263,7 @@ function createNoteItemElement(note, currentNoteId, isPinnedSection = false) {
     item.className = `group flex items-center justify-between px-2.5 py-1.5 rounded-lg cursor-pointer transition-all text-xs ${
         isActive 
             ? 'active-note-item font-medium pl-2 shadow-sm' 
-            : 'text-content-secondary hover:bg-white/5 hover:text-content-primary'
+            : 'text-content-secondary hover:bg-black/5 dark:hover:bg-white/5 hover:text-content-primary'
     }`;
 
     // Left info
@@ -252,7 +323,10 @@ function createNoteItemElement(note, currentNoteId, isPinnedSection = false) {
         document.querySelectorAll('.drop-target-active').forEach(el => el.classList.remove('drop-target-active'));
     });
 
-    item.onclick = () => callbacks.onSwitchNote && callbacks.onSwitchNote(note.id);
+    item.onclick = () => {
+        closeSidebarMobile();
+        callbacks.onSwitchNote && callbacks.onSwitchNote(note.id);
+    };
 
     // Action buttons on right
     const actionsDiv = document.createElement('div');
@@ -260,7 +334,7 @@ function createNoteItemElement(note, currentNoteId, isPinnedSection = false) {
 
     // Pin Toggle Button
     const pinBtn = document.createElement('button');
-    pinBtn.className = `p-1 hover:text-amber-300 transition-colors ${isPinned ? 'text-amber-400' : 'text-content-muted hover:text-amber-400'}`;
+    pinBtn.className = `p-1 rounded hover:bg-black/5 dark:hover:bg-white/10 active:scale-90 transition-all cursor-pointer ${isPinned ? 'text-amber-400 hover:text-amber-300' : 'text-content-muted hover:text-amber-400'}`;
     pinBtn.title = isPinned ? 'Unpin note' : 'Pin note to top';
     pinBtn.innerHTML = '<i class="fa-solid fa-thumbtack text-[10px]"></i>';
     pinBtn.onclick = (e) => {
@@ -270,7 +344,7 @@ function createNoteItemElement(note, currentNoteId, isPinnedSection = false) {
 
     // Rename Button
     const editBtn = document.createElement('button');
-    editBtn.className = 'p-1 text-content-muted hover:text-accent-light transition-colors';
+    editBtn.className = 'p-1 rounded text-content-muted hover:text-accent-light hover:bg-black/5 dark:hover:bg-white/10 active:scale-90 transition-all cursor-pointer';
     editBtn.title = 'Rename';
     editBtn.innerHTML = '<i class="fa-solid fa-pen text-[9px]"></i>';
     editBtn.onclick = (e) => {
@@ -280,7 +354,7 @@ function createNoteItemElement(note, currentNoteId, isPinnedSection = false) {
 
     // Delete Button
     const delBtn = document.createElement('button');
-    delBtn.className = 'p-1 text-content-muted hover:text-rose-400 transition-colors';
+    delBtn.className = 'p-1 rounded text-content-muted hover:text-rose-400 hover:bg-rose-500/10 active:scale-90 transition-all cursor-pointer';
     delBtn.title = 'Delete';
     delBtn.innerHTML = '<i class="fa-solid fa-trash text-[9px]"></i>';
     delBtn.onclick = (e) => {
@@ -413,7 +487,7 @@ export function renderSidebar(notes = [], currentNoteId = null, query = searchQu
                 <i class="fa-regular fa-folder text-[9px] text-accent-light"></i>
                 <span>Folders</span>
             </span>
-            <button class="add-folder-quick-btn p-1 hover:text-accent-light transition-colors text-content-muted text-[10px]" title="Create New Folder">
+            <button class="add-folder-quick-btn p-1 hover:text-accent-light hover:bg-black/5 dark:hover:bg-white/10 rounded active:scale-90 transition-all text-content-muted text-[10px] cursor-pointer" title="Create New Folder">
                 <i class="fa-solid fa-folder-plus"></i>
             </button>
         `;
@@ -440,7 +514,7 @@ export function renderSidebar(notes = [], currentNoteId = null, query = searchQu
 
             // Folder Header
             const folderHeader = document.createElement('div');
-            folderHeader.className = 'group flex items-center justify-between px-2 py-1.5 rounded-lg cursor-pointer hover:bg-white/5 transition-colors text-xs select-none';
+            folderHeader.className = 'group flex items-center justify-between px-2 py-1.5 rounded-lg cursor-pointer hover:bg-black/5 dark:hover:bg-white/5 active:scale-[0.99] transition-all text-xs select-none';
 
             const leftFolder = document.createElement('div');
             leftFolder.className = 'flex items-center gap-2 overflow-hidden flex-1 min-w-0';
@@ -472,7 +546,7 @@ export function renderSidebar(notes = [], currentNoteId = null, query = searchQu
             rightFolder.className = 'flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity';
 
             const addNoteBtn = document.createElement('button');
-            addNoteBtn.className = 'p-1 text-content-muted hover:text-accent-light transition-colors';
+            addNoteBtn.className = 'p-1 rounded text-content-muted hover:text-accent-light hover:bg-black/5 dark:hover:bg-white/10 active:scale-90 transition-all cursor-pointer';
             addNoteBtn.title = `Add note in "${folderName}"`;
             addNoteBtn.innerHTML = '<i class="fa-solid fa-plus text-[10px]"></i>';
             addNoteBtn.onclick = (e) => {
@@ -485,7 +559,7 @@ export function renderSidebar(notes = [], currentNoteId = null, query = searchQu
 
             if (currentFolderNotes.length === 0) {
                 const delFolderBtn = document.createElement('button');
-                delFolderBtn.className = 'p-1 text-content-muted hover:text-rose-400 transition-colors';
+                delFolderBtn.className = 'p-1 rounded text-content-muted hover:text-rose-400 hover:bg-rose-500/10 active:scale-90 transition-all cursor-pointer';
                 delFolderBtn.title = `Delete empty folder "${folderName}"`;
                 delFolderBtn.innerHTML = '<i class="fa-solid fa-trash text-[9px]"></i>';
                 delFolderBtn.onclick = (e) => {
@@ -579,7 +653,7 @@ export function renderSidebar(notes = [], currentNoteId = null, query = searchQu
                     <span>Notes</span>
                     <span class="text-[9px] font-mono text-content-muted px-1.5 py-0.2 rounded-full bg-card border border-border-subtle font-normal ml-0.5">${rootNotes.length}</span>
                 </span>
-                <button class="add-note-quick-btn p-1 hover:text-accent-light transition-colors text-content-muted text-[10px]" title="Create New Note">
+                <button class="add-note-quick-btn p-1 hover:text-accent-light hover:bg-black/5 dark:hover:bg-white/10 rounded active:scale-90 transition-all text-content-muted text-[10px] cursor-pointer" title="Create New Note">
                     <i class="fa-solid fa-plus"></i>
                 </button>
             `;
