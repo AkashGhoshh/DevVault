@@ -55,7 +55,7 @@
         }
     </script>
     <!-- Custom CSS -->
-    <link rel="stylesheet" href="style.css?v=3.4">
+    <link rel="stylesheet" href="style.css?v=4.1">
     <!-- Font Awesome -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <!-- Google Fonts -->
@@ -73,8 +73,8 @@
     
     <!-- KaTeX for Math Rendering -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.8/katex.min.css">
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.8/katex.min.js" defer></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.8/contrib/auto-render.min.js" defer></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.8/katex.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.8/contrib/auto-render.min.js"></script>
 </head>
 <body class="bg-canvas text-content-secondary font-sans h-screen flex flex-col overflow-hidden">
 
@@ -235,11 +235,52 @@
                             </span>
                         </span>
                         <div class="flex items-center gap-2">
+                            <!-- Find & Replace Trigger Button -->
+                            <button type="button" id="editorFindTriggerBtn" class="w-6 h-6 rounded flex items-center justify-center text-content-muted hover:text-content-primary hover:bg-white/10 transition-colors text-[11px]" title="Find & Replace (Ctrl+F / Ctrl+H)">
+                                <i class="fa-solid fa-magnifying-glass"></i>
+                            </button>
                             <!-- Note Tags Bar with Badges & Input -->
                             <div class="flex items-center gap-1.5 bg-card border border-border-subtle rounded px-2 py-0.5 max-w-sm overflow-x-auto custom-scrollbar">
                                 <i class="fa-solid fa-tags text-[9px] text-content-muted shrink-0"></i>
                                 <div id="noteTagsPills" class="flex items-center gap-1 shrink-0"></div>
                                 <input type="text" id="noteTagsInput" placeholder="+ tag..." class="bg-transparent text-[11px] text-content-primary placeholder-content-placeholder outline-none w-16 min-w-[50px]">
+                            </div>
+                        </div>
+                    </div>
+                    <!-- MS Word In-Editor Find & Replace Strip (Ctrl+F / Ctrl+H) -->
+                    <div id="editorFindReplaceBar" class="hidden border-b border-border-subtle bg-panel/95 backdrop-blur-md px-4 py-2 flex-col gap-2 transition-all duration-150 text-xs shrink-0 z-20">
+                        <div class="flex items-center justify-between gap-2">
+                            <div class="flex items-center gap-1.5 flex-1 max-w-md bg-card border border-border-subtle rounded-lg px-2.5 py-1 focus-within:border-accent">
+                                <i class="fa-solid fa-magnifying-glass text-[10px] text-content-muted"></i>
+                                <input id="editorFindInput" type="text" placeholder="Find in document..." class="bg-transparent text-content-primary placeholder-content-placeholder text-xs outline-none flex-1 font-sans">
+                                <span id="editorFindMatchCount" class="text-[10px] font-mono text-content-muted px-1">0/0</span>
+                            </div>
+                            <div class="flex items-center gap-1">
+                                <button type="button" id="findPrevBtn" class="w-6 h-6 rounded flex items-center justify-center text-content-secondary hover:text-content-primary hover:bg-white/10 text-xs" title="Previous match (Shift+Enter)">
+                                    <i class="fa-solid fa-chevron-up text-[10px]"></i>
+                                </button>
+                                <button type="button" id="findNextBtn" class="w-6 h-6 rounded flex items-center justify-center text-content-secondary hover:text-content-primary hover:bg-white/10 text-xs" title="Next match (Enter)">
+                                    <i class="fa-solid fa-chevron-down text-[10px]"></i>
+                                </button>
+                                <span class="w-px h-3.5 bg-border-subtle mx-0.5"></span>
+                                <button type="button" id="findCaseToggleBtn" class="px-1.5 h-6 rounded font-mono text-[10px] font-bold text-content-muted hover:text-content-primary hover:bg-white/10 transition-colors" title="Match Case">Aa</button>
+                                <button type="button" id="findWordToggleBtn" class="px-1.5 h-6 rounded font-mono text-[10px] font-bold text-content-muted hover:text-content-primary hover:bg-white/10 transition-colors" title="Match Whole Word">\b</button>
+                                <span class="w-px h-3.5 bg-border-subtle mx-0.5"></span>
+                                <button type="button" id="toggleReplaceModeBtn" class="px-2 h-6 rounded text-[10px] font-mono text-content-secondary hover:text-content-primary hover:bg-white/10 transition-colors" title="Toggle Replace (Ctrl+H)">Replace</button>
+                                <button type="button" id="closeFindReplaceBtn" class="w-6 h-6 rounded flex items-center justify-center text-content-muted hover:text-content-primary hover:bg-white/10 text-xs ml-1" title="Close (Esc)">
+                                    <i class="fa-solid fa-xmark text-[11px]"></i>
+                                </button>
+                            </div>
+                        </div>
+                        <!-- Replace Sub-row (toggled on or activated via Ctrl+H) -->
+                        <div id="editorReplaceRow" class="hidden flex items-center gap-2 pt-1 border-t border-border-subtle/50">
+                            <div class="flex items-center gap-1.5 flex-1 max-w-md bg-card border border-border-subtle rounded-lg px-2.5 py-1 focus-within:border-accent">
+                                <i class="fa-solid fa-arrow-right-arrow-left text-[10px] text-content-muted"></i>
+                                <input id="editorReplaceInput" type="text" placeholder="Replace with..." class="bg-transparent text-content-primary placeholder-content-placeholder text-xs outline-none flex-1 font-sans">
+                            </div>
+                            <div class="flex items-center gap-1.5">
+                                <button type="button" id="replaceSingleBtn" class="px-2.5 py-1 rounded bg-card hover:bg-white/10 border border-border-subtle text-content-secondary hover:text-content-primary text-[11px] font-medium transition-colors">Replace</button>
+                                <button type="button" id="replaceAllBtn" class="px-2.5 py-1 rounded bg-accent/15 hover:bg-accent/25 border border-accent/30 text-accent-light text-[11px] font-medium transition-colors">Replace All</button>
                             </div>
                         </div>
                     </div>
@@ -315,8 +356,8 @@
     </main>
 
     <!-- Storage Manager & ESM Modules Script -->
-    <script src="storage.js?v=3.5"></script>
-    <script type="module" src="app.js?v=3.6"></script>
+    <script src="storage.js?v=4.0"></script>
+    <script type="module" src="app.js?v=4.1"></script>
 
     <!-- Create New Item Modal (File vs. Folder Choice) -->
     <div id="createItemOverlay" class="fixed inset-0 bg-black/75 z-[230] hidden flex justify-center items-center backdrop-blur-md opacity-0 transition-opacity duration-200 p-4">
@@ -456,8 +497,67 @@
         </div>
     </div>
 
+    <!-- MS Word Selection Floating Mini-Toolbar -->
+    <div id="selectionBubbleToolbar" class="fixed z-[130] hidden select-none rounded-xl border border-border bg-overlay/95 backdrop-blur-xl p-1 shadow-2xl transition-opacity duration-150 flex items-center gap-0.5">
+        <button type="button" class="bubble-btn w-7 h-7 rounded flex items-center justify-center text-content-secondary hover:text-content-primary hover:bg-white/10 transition-colors" data-format="bold" title="Bold (Ctrl+B)">
+            <i class="fa-solid fa-bold text-xs"></i>
+        </button>
+        <button type="button" class="bubble-btn w-7 h-7 rounded flex items-center justify-center text-content-secondary hover:text-content-primary hover:bg-white/10 transition-colors" data-format="italic" title="Italic (Ctrl+I)">
+            <i class="fa-solid fa-italic text-xs"></i>
+        </button>
+        <button type="button" class="bubble-btn w-7 h-7 rounded flex items-center justify-center text-content-secondary hover:text-content-primary hover:bg-white/10 transition-colors" data-format="underline" title="Underline (Ctrl+U)">
+            <i class="fa-solid fa-underline text-xs"></i>
+        </button>
+        <button type="button" class="bubble-btn w-7 h-7 rounded flex items-center justify-center text-content-secondary hover:text-content-primary hover:bg-white/10 transition-colors" data-format="strike" title="Strikethrough">
+            <i class="fa-solid fa-strikethrough text-xs"></i>
+        </button>
+        <button type="button" class="bubble-btn w-7 h-7 rounded flex items-center justify-center text-amber-400 hover:text-amber-300 hover:bg-white/10 transition-colors" data-format="highlight" title="Highlight Marker">
+            <i class="fa-solid fa-highlighter text-xs"></i>
+        </button>
+        <button type="button" class="bubble-btn w-7 h-7 rounded flex items-center justify-center text-indigo-400 hover:text-indigo-300 hover:bg-white/10 transition-colors" data-format="code" title="Inline Code (Ctrl+`)">
+            <i class="fa-solid fa-code text-xs"></i>
+        </button>
+        <button type="button" class="bubble-btn w-7 h-7 rounded flex items-center justify-center text-content-secondary hover:text-content-primary hover:bg-white/10 transition-colors" data-format="link" title="Hyperlink (Ctrl+K)">
+            <i class="fa-solid fa-link text-xs"></i>
+        </button>
+        <span class="w-px h-4 bg-border-subtle mx-0.5"></span>
+        <button type="button" class="bubble-btn px-2 h-7 rounded flex items-center justify-center text-[10px] font-bold font-mono text-content-secondary hover:text-content-primary hover:bg-white/10 transition-colors" data-format="heading-cycle" title="Cycle Heading (H1 -> H2 -> H3 -> Text)">
+            <span>H#</span>
+        </button>
+        <button type="button" class="bubble-btn px-2 h-7 rounded flex items-center justify-center text-[10px] font-bold font-mono text-content-secondary hover:text-content-primary hover:bg-white/10 transition-colors" data-format="case-cycle" title="Cycle Case (UPPER -> lower -> Title)">
+            <span>Aa</span>
+        </button>
+    </div>
+
+    <!-- MS Word Visual & Manual Table Matrix Picker Popover -->
+    <div id="tableGridPickerPopover" class="fixed z-[160] hidden select-none rounded-xl border border-border bg-overlay/95 backdrop-blur-xl p-3 shadow-2xl transition-all duration-150 w-64">
+        <div class="flex items-center justify-between pb-2 mb-2 border-b border-border-subtle text-[11px] font-mono">
+            <span class="font-bold text-content-muted uppercase tracking-wider">Insert Table</span>
+            <span id="tableGridLabel" class="text-accent-light font-bold">3 &times; 3</span>
+        </div>
+        <!-- Manual Custom Dimension Inputs -->
+        <div class="flex items-center justify-between gap-1.5 pb-2.5 mb-2.5 border-b border-border-subtle text-xs">
+            <div class="flex items-center gap-1 bg-card/80 border border-border-subtle rounded px-2 py-1 flex-1">
+                <span class="text-[10px] font-mono text-content-muted uppercase">Cols</span>
+                <input type="number" id="manualTableColsInput" min="1" max="25" value="3" class="w-9 bg-transparent text-content-primary text-xs font-mono font-bold outline-none text-center" aria-label="Columns count">
+            </div>
+            <span class="text-content-muted text-[11px] font-bold">&times;</span>
+            <div class="flex items-center gap-1 bg-card/80 border border-border-subtle rounded px-2 py-1 flex-1">
+                <span class="text-[10px] font-mono text-content-muted uppercase">Rows</span>
+                <input type="number" id="manualTableRowsInput" min="1" max="50" value="3" class="w-9 bg-transparent text-content-primary text-xs font-mono font-bold outline-none text-center" aria-label="Rows count">
+            </div>
+            <button type="button" id="manualTableInsertBtn" class="px-2.5 py-1 rounded bg-accent/20 hover:bg-accent/30 border border-accent/40 text-accent-light text-[11px] font-mono font-bold transition-all active:scale-95 cursor-pointer shadow-sm" title="Insert custom table">
+                Insert
+            </button>
+        </div>
+        <!-- 6x6 Hover Matrix -->
+        <div id="tableGridMatrix" class="w-fit mx-auto grid grid-cols-6 gap-1 p-1 bg-card/60 rounded-lg border border-border-subtle">
+            <!-- Dynamically populated via editor.js -->
+        </div>
+    </div>
+
     <!-- Antigravity / Notion Interactive Slash Command Menu Popover (/...) -->
-    <div id="slashMenuPopover" class="slash-menu-popover fixed z-[120] hidden w-80 max-h-80 overflow-y-auto custom-scrollbar rounded-xl border border-border bg-overlay/95 backdrop-blur-xl p-1.5 shadow-2xl transition-all duration-150 select-none"></div>
+    <div id="slashMenuPopover" class="slash-menu-popover fixed z-[150] hidden w-80 max-h-80 overflow-y-auto custom-scrollbar rounded-xl border border-border bg-overlay/95 backdrop-blur-xl p-1.5 shadow-2xl transition-all duration-150 select-none"></div>
 
     <!-- Print-Style Live Verification Sheet Modal -->
     <div id="exportPreviewModal" class="fixed inset-0 bg-black/80 z-[300] hidden flex-col justify-center items-center backdrop-blur-md opacity-0 transition-opacity duration-200 p-2 sm:p-4">
@@ -544,6 +644,88 @@
                         <span>Do Not Save</span>
                     </button>
                 </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Insert Image Modal (All Types: Upload, Drag & Drop, URL, Base64) -->
+    <div id="insertImageModal" class="fixed inset-0 bg-black/75 z-[240] hidden flex justify-center items-center backdrop-blur-md opacity-0 transition-opacity duration-200 p-4 select-none">
+        <div class="bg-overlay border border-border p-6 rounded-2xl shadow-2xl max-w-md w-full transform scale-95 transition-all duration-200">
+            <div class="flex items-center justify-between pb-3 mb-4 border-b border-border-subtle">
+                <div class="flex items-center gap-2">
+                    <div class="w-7 h-7 rounded-lg bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400">
+                        <i class="fa-regular fa-image text-xs"></i>
+                    </div>
+                    <h3 class="text-sm font-bold text-content-primary">Insert Image</h3>
+                </div>
+                <button type="button" id="closeInsertImageBtn" class="text-content-muted hover:text-content-primary text-xs p-1 transition-colors" title="Close (ESC)">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+
+            <!-- Drag & Drop Zone -->
+            <div id="imageDropZone" class="border-2 border-dashed border-border hover:border-emerald-500/50 bg-card/60 hover:bg-card rounded-xl p-5 mb-4 text-center cursor-pointer transition-all">
+                <i class="fa-solid fa-cloud-arrow-up text-2xl text-emerald-400 mb-2"></i>
+                <div class="text-xs font-medium text-content-primary">Click to upload or drag & drop image</div>
+                <div class="text-[10px] text-content-muted mt-1 font-mono">PNG, JPG, JPEG, GIF, SVG, WebP, BMP</div>
+                <input type="file" id="imageFileInput" accept="image/*" class="hidden">
+            </div>
+
+            <!-- Web Image URL Input -->
+            <div class="space-y-3 mb-5">
+                <div>
+                    <label class="block text-[11px] font-mono text-content-muted mb-1 uppercase font-bold">Image URL</label>
+                    <input type="text" id="imageUrlInput" placeholder="https://example.com/image.png or data:image/..." class="w-full bg-card border border-border-subtle rounded-lg px-3 py-2 text-xs text-content-primary focus:border-emerald-500 focus:outline-none transition-colors">
+                </div>
+                <div>
+                    <label class="block text-[11px] font-mono text-content-muted mb-1 uppercase font-bold">Alt Text / Caption</label>
+                    <input type="text" id="imageAltInput" placeholder="Image description" class="w-full bg-card border border-border-subtle rounded-lg px-3 py-2 text-xs text-content-primary focus:border-emerald-500 focus:outline-none transition-colors">
+                </div>
+            </div>
+
+            <!-- Modal Action Buttons -->
+            <div class="flex items-center gap-2 pt-2 border-t border-border-subtle">
+                <button type="button" id="cancelInsertImageBtn" class="flex-1 py-1.5 px-3 rounded-lg bg-card text-content-secondary hover:text-content-primary border border-border-subtle text-xs transition-colors cursor-pointer">Cancel</button>
+                <button type="button" id="confirmInsertImageBtn" class="flex-1 py-1.5 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-medium text-xs shadow-lg shadow-emerald-600/25 transition-all cursor-pointer flex items-center justify-center gap-1.5">
+                    <i class="fa-regular fa-image text-[11px]"></i>
+                    <span>Insert Image</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Insert Link Modal (URL & Title) -->
+    <div id="insertLinkModal" class="fixed inset-0 bg-black/75 z-[240] hidden flex justify-center items-center backdrop-blur-md opacity-0 transition-opacity duration-200 p-4 select-none">
+        <div class="bg-overlay border border-border p-6 rounded-2xl shadow-2xl max-w-sm w-full transform scale-95 transition-all duration-200">
+            <div class="flex items-center justify-between pb-3 mb-4 border-b border-border-subtle">
+                <div class="flex items-center gap-2">
+                    <div class="w-7 h-7 rounded-lg bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center text-accent-light">
+                        <i class="fa-solid fa-link text-xs"></i>
+                    </div>
+                    <h3 class="text-sm font-bold text-content-primary">Insert Hyperlink</h3>
+                </div>
+                <button type="button" id="closeInsertLinkBtn" class="text-content-muted hover:text-content-primary text-xs p-1 transition-colors" title="Close (ESC)">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+
+            <div class="space-y-3 mb-5">
+                <div>
+                    <label class="block text-[11px] font-mono text-content-muted mb-1 uppercase font-bold">Link Text</label>
+                    <input type="text" id="linkTextInput" placeholder="Descriptive anchor text" class="w-full bg-card border border-border-subtle rounded-lg px-3 py-2 text-xs text-content-primary focus:border-accent focus:outline-none transition-colors">
+                </div>
+                <div>
+                    <label class="block text-[11px] font-mono text-content-muted mb-1 uppercase font-bold">Target URL</label>
+                    <input type="text" id="linkUrlInput" placeholder="https://example.com" class="w-full bg-card border border-border-subtle rounded-lg px-3 py-2 text-xs text-content-primary focus:border-accent focus:outline-none transition-colors">
+                </div>
+            </div>
+
+            <div class="flex items-center gap-2 pt-2 border-t border-border-subtle">
+                <button type="button" id="cancelInsertLinkBtn" class="flex-1 py-1.5 px-3 rounded-lg bg-card text-content-secondary hover:text-content-primary border border-border-subtle text-xs transition-colors cursor-pointer">Cancel</button>
+                <button type="button" id="confirmInsertLinkBtn" class="flex-1 py-1.5 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-medium text-xs shadow-lg shadow-indigo-600/25 transition-all cursor-pointer flex items-center justify-center gap-1.5">
+                    <i class="fa-solid fa-link text-[11px]"></i>
+                    <span>Insert Link</span>
+                </button>
             </div>
         </div>
     </div>

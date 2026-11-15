@@ -2,8 +2,8 @@
 // Linear & Raycast Tech-Noir Architecture with Command Palette (⌘K) & Dark/Light Theming
 // Impeccable Craft & UI-UX Pro Max Design System
 
-import { setupEditor, setEditorContent, getEditorContent, focusEditor, updateEditorTheme, applyFormatting } from './editor.js?v=3.0';
-import { renderPreview, copyToClipboard, toggleBlockView } from './markdown.js?v=3.4';
+import { setupEditor, setEditorContent, getEditorContent, focusEditor, updateEditorTheme, applyFormatting, openFindReplace, closeFindReplace } from './editor.js?v=4.0';
+import { renderPreview, copyToClipboard, toggleBlockView } from './markdown.js?v=4.0';
 import { initSidebar, renderSidebar, clearSearch, getSelectedTag, setSelectedTag } from './sidebar.js?v=2.9';
 import { showDialog, initDiagramModal, closeDiagramModal } from './modals.js?v=2.9';
 import { fsSync } from './fsSync.js?v=1.0';
