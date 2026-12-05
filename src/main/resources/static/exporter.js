@@ -88,10 +88,16 @@ class ExportManager {
         // Build a clean export body once (diagrams rasterized, UI chrome stripped)
         const token = this._openSeq = (this._openSeq || 0) + 1;
         let prepared = null;
+        const saveBtnEl = document.getElementById('confirmExportSaveBtn');
         if (format === 'pdf' || format === 'docx' || format === 'png') {
+            // Open the dialog right away with a busy indicator; diagram rasterizing can take seconds
+            previewContainer.innerHTML = '<div id="exportBusy" role="status" aria-live="polite" style="display:flex;align-items:center;justify-content:center;gap:12px;padding:64px 16px;color:var(--text-secondary,#64748b);font-size:14px"><i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i><span>Preparing export\u2026</span></div>';
+            if (saveBtnEl) { saveBtnEl.disabled = true; saveBtnEl.classList.add('opacity-50', 'cursor-wait'); }
+            this._showPreviewModal(modal);
             try { prepared = await this.prepareExportBody(); } catch (e) { console.warn('[exporter] prepare failed:', e); }
             if (token !== this._openSeq) return; // a newer export request superseded this one
         }
+        if (saveBtnEl) { saveBtnEl.disabled = false; saveBtnEl.classList.remove('opacity-50', 'cursor-wait'); }
         this.exportBodyHtml = prepared ? prepared.html : null;
         this.exportImages = prepared ? prepared.images : [];
 
@@ -105,6 +111,10 @@ class ExportManager {
             this.renderDocumentPreview(previewContainer, activeNote);
         }
 
+        this._showPreviewModal(modal);
+    }
+
+    _showPreviewModal(modal) {
         modal.classList.remove('hidden');
         modal.classList.add('flex');
         requestAnimationFrame(() => {
@@ -120,6 +130,9 @@ class ExportManager {
     closePreviewModal() {
         const modal = document.getElementById('exportPreviewModal');
         if (!modal) return;
+        this._openSeq = (this._openSeq || 0) + 1; // cancels an in-flight diagram preparation
+        const sb = document.getElementById('confirmExportSaveBtn');
+        if (sb) { sb.disabled = false; sb.classList.remove('opacity-50', 'cursor-wait'); }
 
         modal.classList.add('opacity-0');
         const box = modal.querySelector('.export-modal-box');
@@ -634,7 +647,13 @@ class ExportManager {
                 scale: 2, // High DPI
                 useCORS: true,
                 allowTaint: true,
-                backgroundColor: document.documentElement.classList.contains('dark') ? '#0e1118' : '#ffffff'
+                backgroundColor: '#ffffff',
+                // The image is a printed-style document: always capture it on light paper so the
+                // (white-background) diagram images never sit on a dark page.
+                onclone: (clonedDoc) => {
+                    clonedDoc.documentElement.classList.remove('dark');
+                    clonedDoc.documentElement.removeAttribute('data-color-grade');
+                }
             });
 
             canvas.toBlob((blob) => {

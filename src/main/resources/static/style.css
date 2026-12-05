@@ -38,9 +38,9 @@
     --text-placeholder: #617187;   /* Form placeholder (4.7:1 on white) */
 
     /* Semantic Status Indicators */
-    --status-success: #059669;
-    --status-warning: #d97706;
-    --status-danger: #e11d48;
+    --status-success: #047857;
+    --status-warning: #a04a08;
+    --status-danger: #be123c;
 
     /* Scrollbars (Neutral, Balanced Contrast) */
     --scrollbar-thumb: rgba(100, 116, 139, 0.35);
@@ -95,7 +95,7 @@ html.dark {
     /* Semantic Status Indicators */
     --status-success: #34d399;
     --status-warning: #fbbf24;
-    --status-danger: #f43f5e;
+    --status-danger: #fa5a78;
 
     /* Scrollbars (Neutral, Balanced Contrast) */
     --scrollbar-thumb: rgba(148, 163, 184, 0.35);
@@ -2220,3 +2220,7 @@ body.h-screen { height: 100vh; height: 100dvh; padding-top: env(safe-area-inset-
 
 /* gutter overlays the left edge instead of taking width, so title / tags / text stay on one column */
 body.show-line-numbers .cm-editor .cm-scroller > .cm-gutters { position: absolute !important; left: 0; top: 0; z-index: 1; }
+
+/* Find & replace strip lines up with the 760px writing column instead of spanning the whole pane */
+#editorFindReplaceBar { padding-left: 24px; padding-right: 24px; }
+#editorFindReplaceBar > * { width: 100%; max-width: 712px; margin-left: auto; margin-right: auto; }

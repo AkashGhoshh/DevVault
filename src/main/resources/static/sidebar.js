@@ -52,12 +52,6 @@ export function initSidebar(cbs = {}) {
         });
     }
 
-    // 2. New Folder Button
-    const newFolderBtn = document.getElementById('newFolderBtn');
-    if (newFolderBtn && callbacks.onNewFolder) {
-        newFolderBtn.addEventListener('click', () => callbacks.onNewFolder());
-    }
-
     // 3. Search Input & Clear Button
     const searchInput = document.getElementById('noteSearchInput');
     const clearBtn = document.getElementById('clearSearchBtn');
@@ -167,10 +161,13 @@ export function initSidebar(cbs = {}) {
         });
     }
 
+    let wasMobile = window.innerWidth < 768;
     window.addEventListener('resize', () => {
         const isMobile = window.innerWidth < 768;
-        if (!isMobile && !isSidebarOpen) {
-            isSidebarOpen = true; // Auto-open when expanding to desktop
+        if (isMobile !== wasMobile) {
+            // Crossing the breakpoint: open as a side panel on desktop, closed as a drawer on mobile
+            isSidebarOpen = !isMobile;
+            wasMobile = isMobile;
         }
         syncSidebarUI();
     });

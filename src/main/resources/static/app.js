@@ -2,20 +2,20 @@
 // Linear & Raycast Tech-Noir Architecture & Dark/Light Theming
 // Impeccable Craft & UI-UX Pro Max Design System
 
-import { setupEditor, setEditorContent, getEditorContent, focusEditor, updateEditorTheme, applyFormatting, openFindReplace, closeFindReplace, showPreviewSelectionBubble, hidePreviewSelectionBubble, syncPreviewSelectionToEditor } from './editor.js?v=4.22';
-import { renderPreview, copyToClipboard, toggleBlockView } from './markdown.js?v=4.22';
-import { initSidebar, renderSidebar, clearSearch, getSelectedTag, setSelectedTag } from './sidebar.js?v=4.22';
-import { showDialog, initDiagramModal, closeDiagramModal, openSettingsModal, closeSettingsModal, initSettingsModal, applyEditorTypography } from './modals.js?v=4.22';
-import { fsSync } from './fsSync.js?v=4.22';
-import { exporter } from './exporter.js?v=4.22';
-import { syncService } from './syncService.js?v=4.22';
-import { eventBus } from './events.js?v=4.22';
-import { showToast } from './toast.js?v=4.22';
-import { openTrash } from './trash.js?v=4.22';
-import { initCommandPalette } from './palette.js?v=4.22';
-import { initShortcuts, openCheatsheet } from './shortcuts.js?v=4.22';
-import { initMoreMenu } from './moremenu.js?v=4.22';
-import { toggleFocusMode, noteViewModeChanged } from './focus.js?v=4.22';
+import { setupEditor, setEditorContent, getEditorContent, focusEditor, updateEditorTheme, applyFormatting, openFindReplace, closeFindReplace, showPreviewSelectionBubble, hidePreviewSelectionBubble, syncPreviewSelectionToEditor } from './editor.js?v=4.23';
+import { renderPreview, copyToClipboard, toggleBlockView } from './markdown.js?v=4.23';
+import { initSidebar, renderSidebar, clearSearch, getSelectedTag, setSelectedTag } from './sidebar.js?v=4.23';
+import { showDialog, initDiagramModal, closeDiagramModal, openSettingsModal, closeSettingsModal, initSettingsModal, applyEditorTypography } from './modals.js?v=4.23';
+import { fsSync } from './fsSync.js?v=4.23';
+import { exporter } from './exporter.js?v=4.23';
+import { syncService } from './syncService.js?v=4.23';
+import { eventBus } from './events.js?v=4.23';
+import { showToast } from './toast.js?v=4.23';
+import { openTrash } from './trash.js?v=4.23';
+import { initCommandPalette } from './palette.js?v=4.23';
+import { initShortcuts, openCheatsheet } from './shortcuts.js?v=4.23';
+import { initMoreMenu } from './moremenu.js?v=4.23';
+import { toggleFocusMode, noteViewModeChanged } from './focus.js?v=4.23';
 
 // Global accessibility for modals & settings
 window.openSettingsModal = openSettingsModal;
@@ -117,11 +117,6 @@ export function setColorGrade(grade) {
     document.documentElement.setAttribute('data-color-grade', grade);
     localStorage.setItem('devvault_color_grade', grade);
 
-    const activeDot = document.getElementById('activePaletteDot');
-    const activeName = document.getElementById('activePaletteName');
-    if (activeDot) activeDot.style.backgroundColor = COLOR_GRADES[grade].dot;
-    if (activeName) activeName.textContent = COLOR_GRADES[grade].name;
-
     // Update checkmark indicators in the popover
     document.querySelectorAll('#paletteOptionList [data-grade]').forEach(btn => {
         const isCurrent = btn.getAttribute('data-grade') === grade;
@@ -131,10 +126,6 @@ export function setColorGrade(grade) {
             else check.classList.add('hidden');
         }
     });
-
-    // Close the popover
-    const popover = document.getElementById('themePalettePopover');
-    if (popover) popover.classList.add('hidden');
 
     // Re-render Mermaid diagrams if preview is mounted
     if (window.mermaid) {
@@ -837,9 +828,6 @@ window.createNewNote = createNewNote;
 
 export function updateActiveNoteHeader(note) {
     const titleInput = document.getElementById('noteTitleInput');
-    const pinBtn = document.getElementById('pinNoteBtn');
-    const pinIcon = document.getElementById('pinIcon');
-    const pinText = document.getElementById('pinText');
     const tagsInput = document.getElementById('noteTagsInput');
     const tagsPills = document.getElementById('noteTagsPills');
     const breadcrumbFolder = document.getElementById('breadcrumbFolder');
@@ -881,20 +869,8 @@ export function updateActiveNoteHeader(note) {
             });
         }
     }
-    if (pinBtn && pinIcon && pinText) {
-        const isPinned = note ? !!note.isPinned : false;
-        if (isPinned) {
-            pinIcon.className = 'fa-solid fa-thumbtack text-[9px] text-amber-400';
-            pinText.textContent = 'Pinned';
-            pinBtn.classList.add('border-amber-500/30', 'text-amber-400');
-            pinBtn.classList.remove('text-content-secondary');
-        } else {
-            pinIcon.className = 'fa-solid fa-thumbtack text-[9px] text-content-muted';
-            pinText.textContent = 'Pin';
-            pinBtn.classList.remove('border-amber-500/30', 'text-amber-400');
-            pinBtn.classList.add('text-content-secondary');
-        }
-    }
+    const pinMark = document.getElementById('breadcrumbPin');
+    if (pinMark) pinMark.classList.toggle('hidden', !(note && note.isPinned));
 }
 
 // -----------------------------------------------------
@@ -2177,15 +2153,6 @@ async function initApp() {
     // Bidirectional Preview Selection & Floating Toolbox Sync
     initPreviewSelectionSync();
 
-    const pinBtn = document.getElementById('pinNoteBtn');
-    if (pinBtn) {
-        pinBtn.addEventListener('click', () => {
-            if (currentNoteId) {
-                togglePinNote(currentNoteId);
-            }
-        });
-    }
-
     const tagsInput = document.getElementById('noteTagsInput');
     if (tagsInput) {
         tagsInput.addEventListener('keydown', async (e) => {
@@ -2442,11 +2409,6 @@ document.addEventListener('keydown', async (e) => {
         const createItemOverlay = document.getElementById('createItemOverlay');
         if (createItemOverlay && !createItemOverlay.classList.contains('hidden')) {
             closeCreateItemModal();
-            return;
-        }
-        const themePalettePopover = document.getElementById('themePalettePopover');
-        if (themePalettePopover && !themePalettePopover.classList.contains('hidden')) {
-            themePalettePopover.classList.add('hidden');
             return;
         }
         if (window.exporter) {
