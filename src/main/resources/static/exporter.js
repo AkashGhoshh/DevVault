@@ -2,6 +2,8 @@
 // Generates PDF, DOCX, Long Image (PNG), Vault ZIP, and Markdown with direct download to ~/Downloads/
 // Strict Anti-AI Executive Aesthetics (Swiss Archival Standard / Obsidian Tech-Noir)
 
+const EXPORT_FONT = "Arial, 'Noto Sans CJK SC', 'Noto Sans CJK JP', 'Noto Sans SC', 'Microsoft YaHei', 'PingFang SC', 'Hiragino Sans', 'Yu Gothic', 'Malgun Gothic', Helvetica, sans-serif";
+
 class ExportManager {
     constructor() {
         this.activeExportFormat = null;
@@ -226,7 +228,8 @@ class ExportManager {
 
     async mermaidToPng(code) {
         const m = await this.loadMermaid();
-        const cfg = (theme) => ({ startOnLoad: false, theme, securityLevel: 'strict', htmlLabels: false, fontFamily: 'Arial, Helvetica, sans-serif', themeVariables: { fontFamily: 'Arial, Helvetica, sans-serif', fontSize: '16px' }, flowchart: { htmlLabels: false }, class: { htmlLabels: false }, state: { htmlLabels: false } });
+        const cfg = (theme) => ({ startOnLoad: false, theme, securityLevel: 'strict', htmlLabels: false, fontFamily: EXPORT_FONT, themeVariables: { fontFamily: EXPORT_FONT, fontSize: '16px' }, flowchart: { htmlLabels: false, padding: 24, useMaxWidth: false }, sequence: { useMaxWidth: false }, class: { htmlLabels: false }, state: { htmlLabels: false } });
+        try { await document.fonts.ready; } catch (_) {}
         let svgText;
         const id = 'exportMmd' + Math.random().toString(36).slice(2, 9);
         try {
@@ -440,7 +443,7 @@ class ExportManager {
                     @page { size: A4; margin: 20mm 15mm 20mm 15mm; }
                     body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Inter", sans-serif; font-size: 11pt; line-height: 1.6; color: #0f172a; background: #fff; margin: 0; padding: 20px; }
                     .header { border-bottom: 2px solid #0f172a; padding-bottom: 12px; margin-bottom: 24px; break-after: avoid; }
-                    .header h1 { margin: 0 0 6px 0; font-size: 24pt; font-weight: 700; color: #0f172a; }
+                    .header h1 { margin: 0 0 6px 0; font-size: 24pt; font-weight: 700; color: #0f172a; break-before: auto !important; page-break-before: auto !important; margin-top: 0 !important; padding-top: 0 !important; }
                     .header .meta { font-size: 9pt; color: #475569; font-family: monospace; display: flex; gap: 16px; }
 
                     /* Heading-wise Page Breaks & Orphan Prevention */
