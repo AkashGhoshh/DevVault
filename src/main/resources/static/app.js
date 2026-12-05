@@ -2,20 +2,20 @@
 // Linear & Raycast Tech-Noir Architecture & Dark/Light Theming
 // Impeccable Craft & UI-UX Pro Max Design System
 
-import { setupEditor, setEditorContent, getEditorContent, focusEditor, updateEditorTheme, applyFormatting, openFindReplace, closeFindReplace, showPreviewSelectionBubble, hidePreviewSelectionBubble, syncPreviewSelectionToEditor } from './editor.js?v=4.21';
-import { renderPreview, copyToClipboard, toggleBlockView } from './markdown.js?v=4.21';
-import { initSidebar, renderSidebar, clearSearch, getSelectedTag, setSelectedTag } from './sidebar.js?v=4.21';
-import { showDialog, initDiagramModal, closeDiagramModal, openSettingsModal, closeSettingsModal, initSettingsModal, applyEditorTypography } from './modals.js?v=4.21';
-import { fsSync } from './fsSync.js?v=4.21';
-import { exporter } from './exporter.js?v=4.21';
-import { syncService } from './syncService.js?v=4.21';
-import { eventBus } from './events.js?v=4.21';
-import { showToast } from './toast.js?v=4.21';
-import { openTrash } from './trash.js?v=4.21';
-import { initCommandPalette } from './palette.js?v=4.21';
-import { initShortcuts, openCheatsheet } from './shortcuts.js?v=4.21';
-import { initMoreMenu } from './moremenu.js?v=4.21';
-import { toggleFocusMode, noteViewModeChanged } from './focus.js?v=4.21';
+import { setupEditor, setEditorContent, getEditorContent, focusEditor, updateEditorTheme, applyFormatting, openFindReplace, closeFindReplace, showPreviewSelectionBubble, hidePreviewSelectionBubble, syncPreviewSelectionToEditor } from './editor.js?v=4.22';
+import { renderPreview, copyToClipboard, toggleBlockView } from './markdown.js?v=4.22';
+import { initSidebar, renderSidebar, clearSearch, getSelectedTag, setSelectedTag } from './sidebar.js?v=4.22';
+import { showDialog, initDiagramModal, closeDiagramModal, openSettingsModal, closeSettingsModal, initSettingsModal, applyEditorTypography } from './modals.js?v=4.22';
+import { fsSync } from './fsSync.js?v=4.22';
+import { exporter } from './exporter.js?v=4.22';
+import { syncService } from './syncService.js?v=4.22';
+import { eventBus } from './events.js?v=4.22';
+import { showToast } from './toast.js?v=4.22';
+import { openTrash } from './trash.js?v=4.22';
+import { initCommandPalette } from './palette.js?v=4.22';
+import { initShortcuts, openCheatsheet } from './shortcuts.js?v=4.22';
+import { initMoreMenu } from './moremenu.js?v=4.22';
+import { toggleFocusMode, noteViewModeChanged } from './focus.js?v=4.22';
 
 // Global accessibility for modals & settings
 window.openSettingsModal = openSettingsModal;

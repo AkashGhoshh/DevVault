@@ -68,7 +68,7 @@ class ExportManager {
 
         const formatLabels = {
             pdf: { name: 'PDF Document (.pdf)', file: `${slug}.pdf`, showPrint: true },
-            docx: { name: 'Word Document (.docx)', file: `${slug}.docx`, showPrint: false },
+            docx: { name: 'Word Document (.doc)', file: `${slug}.doc`, showPrint: false },
             png: { name: 'Long Full-Page Image (.png)', file: `${slug}.png`, showPrint: false },
             zip: { name: 'Full Vault Archive (.zip)', file: `devvault-backup-${new Date().toISOString().slice(0, 10)}.zip`, showPrint: false },
             md: { name: 'Raw Markdown (.md)', file: `${slug}.md`, showPrint: false }
@@ -82,6 +82,16 @@ class ExportManager {
             if (config.showPrint) printBtn.classList.remove('hidden');
             else printBtn.classList.add('hidden');
         }
+
+        // Build a clean export body once (diagrams rasterized, UI chrome stripped)
+        const token = this._openSeq = (this._openSeq || 0) + 1;
+        let prepared = null;
+        if (format === 'pdf' || format === 'docx' || format === 'png') {
+            try { prepared = await this.prepareExportBody(); } catch (e) { console.warn('[exporter] prepare failed:', e); }
+            if (token !== this._openSeq) return; // a newer export request superseded this one
+        }
+        this.exportBodyHtml = prepared ? prepared.html : null;
+        this.exportImages = prepared ? prepared.images : [];
 
         // Render Verification Document Sheet Content
         previewContainer.innerHTML = '';
@@ -136,7 +146,9 @@ class ExportManager {
         // Clone current live rendered markdown from main preview
         const liveSource = document.getElementById('preview-container');
         let renderedHtml = '';
-        if (liveSource) {
+        if (this.exportBodyHtml != null) {
+            renderedHtml = this.exportBodyHtml;
+        } else if (liveSource) {
             renderedHtml = liveSource.innerHTML;
         }
 
@@ -158,6 +170,116 @@ class ExportManager {
                 </div>
             </article>
         `;
+    }
+
+
+    // -----------------------------------------------------
+    // Export body preparation (readable diagrams in every format)
+    // -----------------------------------------------------
+    // The live preview wraps each Mermaid diagram in a "code card" (tabs, copy button, raw pane) and
+    // draws labels with <foreignObject> HTML, which Word / print engines / canvas capture drop.
+    // We rebuild each diagram as plain-SVG-text, rasterize it to PNG and swap the card for a clean figure.
+    async prepareExportBody() {
+        const live = document.getElementById('preview-container');
+        if (!live) return { html: '', images: [] };
+        const root = document.createElement('div');
+        root.innerHTML = live.innerHTML;
+        const images = [];
+        // Only genuine mermaid cards, top-level only (a ```markdown card may contain a nested one)
+        const cards = Array.from(root.querySelectorAll('.code-block-card'))
+            .filter(c => c.querySelector('.code-block-raw code.language-mermaid'))
+            .filter(c => !c.parentElement?.closest('.code-block-card'));
+        for (const card of cards) {
+            const codeEl = card.querySelector('.code-block-raw code');
+            const code = (codeEl ? codeEl.textContent : '').replace(/```mermaid\s*/ig, '').replace(/```\s*$/g, '').trim();
+            let img = null;
+            try { img = code ? await this.mermaidToPng(code) : null; } catch (e) { console.warn('[exporter] mermaid raster failed:', e); }
+            const fig = document.createElement('figure');
+            fig.className = 'export-diagram';
+            if (img) {
+                const i = document.createElement('img');
+                i.src = img.dataUrl; i.alt = 'Diagram'; i.width = img.width; i.height = img.height;
+                i.setAttribute('data-export-diagram', String(images.length));
+                images.push(img.dataUrl);
+                fig.appendChild(i);
+            } else {
+                // Fall back to readable source, never an empty box
+                const pre = document.createElement('pre');
+                pre.textContent = code || '(diagram unavailable)';
+                fig.appendChild(pre);
+            }
+            card.replaceWith(fig);
+        }
+        // Strip interactive chrome that has no meaning outside the app
+        root.querySelectorAll('.copy-code-btn, .toggle-view-btn, .html-sandbox-toolbar, .bubble-btn').forEach(e => e.remove());
+        return { html: root.innerHTML, images };
+    }
+
+    async loadMermaid() {
+        if (window.mermaid) return window.mermaid;
+        if (!this._mermaidLoad) {
+            this._mermaidLoad = import('https://cdnjs.cloudflare.com/ajax/libs/mermaid/10.9.0/mermaid.esm.min.mjs')
+                .then(mod => (window.mermaid = mod.default || mod));
+        }
+        return this._mermaidLoad; // a failed load is cached too, so N diagrams don't retry N times
+    }
+
+    async mermaidToPng(code) {
+        const m = await this.loadMermaid();
+        const cfg = (theme) => ({ startOnLoad: false, theme, securityLevel: 'strict', htmlLabels: false, fontFamily: 'Arial, Helvetica, sans-serif', themeVariables: { fontFamily: 'Arial, Helvetica, sans-serif', fontSize: '16px' }, flowchart: { htmlLabels: false }, class: { htmlLabels: false }, state: { htmlLabels: false } });
+        let svgText;
+        const id = 'exportMmd' + Math.random().toString(36).slice(2, 9);
+        try {
+            m.initialize(cfg('default'));
+            const out = await m.render(id, code);
+            svgText = out.svg;
+        } finally {
+            document.getElementById(id)?.remove();
+            document.getElementById('d' + id)?.remove();
+            const dark = document.documentElement.classList.contains('dark');
+            try { m.initialize({ startOnLoad: false, theme: dark ? 'dark' : 'default', securityLevel: 'strict' }); } catch (_) {}
+        }
+        const doc = new DOMParser().parseFromString(svgText, 'image/svg+xml');
+        const svg = doc.documentElement;
+        if (!svg || svg.nodeName.toLowerCase() !== 'svg') throw new Error('bad svg');
+        let w, h;
+        const vb = (svg.getAttribute('viewBox') || '').split(/[\s,]+/).map(Number);
+        if (vb.length === 4 && vb[2] > 0 && vb[3] > 0) { w = vb[2]; h = vb[3]; }
+        else { w = parseFloat(svg.getAttribute('width')) || 800; h = parseFloat(svg.getAttribute('height')) || 600; }
+        svg.setAttribute('width', w); svg.setAttribute('height', h);
+        svg.removeAttribute('style');
+        if (!svg.getAttribute('xmlns')) svg.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+        const xml = new XMLSerializer().serializeToString(svg);
+        const url = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(xml);
+        const image = await new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => rej(new Error('svg load failed')); im.src = url; });
+        const scale = Math.min(2, 8192 / Math.max(w, h));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.ceil(w * scale); canvas.height = Math.ceil(h * scale);
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+        const dataUrl = canvas.toDataURL('image/png');
+        if (!dataUrl || dataUrl.length < 200) throw new Error('canvas export failed (diagram too large?)');
+        // Display size capped to a printable width, aspect preserved
+        const maxW = 680; const dw = Math.min(w, maxW); const dh = Math.round(h * dw / w);
+        return { dataUrl, width: Math.round(dw), height: dh };
+    }
+
+    // Word: MHTML (multipart/related) so embedded diagrams survive in Word
+    buildMhtml(html, images) {
+        const boundary = '----=_DevVault_' + Math.random().toString(36).slice(2);
+        const wrap = (b64) => b64.replace(/(.{76})/g, '$1\r\n');
+        let body = html;
+        const parts = [];
+        images.forEach((dataUrl, i) => {
+            const loc = `http://devvault.local/diagram${i}.png`;
+            body = body.split(dataUrl).join(loc);
+            const b64 = wrap(dataUrl.slice(dataUrl.indexOf(',') + 1));
+            parts.push(`--${boundary}\r\nContent-Type: image/png\r\nContent-Transfer-Encoding: base64\r\nContent-Location: ${loc}\r\nContent-ID: <diagram${i}@devvault>\r\n\r\n${b64}\r\n`);
+        });
+        const htmlB64 = wrap(btoa(unescape(encodeURIComponent(body.replace(/\r?\n/g, '\r\n')))));
+        const head = `MIME-Version: 1.0\r\nContent-Type: multipart/related; type="text/html"; boundary="${boundary}"\r\n\r\n--${boundary}\r\nContent-Type: text/html; charset="utf-8"\r\nContent-Transfer-Encoding: base64\r\nContent-Location: http://devvault.local/document.html\r\n\r\n${htmlB64}\r\n`;
+        return head + parts.join('') + `--${boundary}--\r\n`;
     }
 
     renderMarkdownSourcePreview(container, note) {
@@ -218,7 +340,7 @@ class ExportManager {
                     await this.downloadPdf(note, `${slug}.pdf`);
                     break;
                 case 'docx':
-                    await this.downloadDocx(note, `${slug}.docx`);
+                    await this.downloadDocx(note, `${slug}.doc`);
                     break;
                 case 'png':
                     await this.downloadLongImage(note, `${slug}.png`);
@@ -256,7 +378,7 @@ class ExportManager {
         // Serialized HTML document in Word-compliant MIME format (.docx / .doc)
         const dateStr = new Date(note.updatedAt || Date.now()).toLocaleDateString();
         const liveSource = document.getElementById('preview-container');
-        const contentHtml = liveSource ? liveSource.innerHTML : `<p>${this.escapeHtml(note.content || '')}</p>`;
+        const contentHtml = this.exportBodyHtml != null ? this.exportBodyHtml : (liveSource ? liveSource.innerHTML : `<p>${this.escapeHtml(note.content || '')}</p>`);
 
         const docxHtml = `
             <!DOCTYPE html>
@@ -276,6 +398,9 @@ class ExportManager {
                     table { border-collapse: collapse; width: 100%; margin: 16px 0; page-break-inside: avoid; }
                     th, td { border: 1px solid #cbd5e1; padding: 8px 12px; text-align: left; }
                     th { background-color: #f1f5f9; font-weight: bold; }
+                    .hidden { display: none !important; }
+                    figure.export-diagram { margin: 14px 0; text-align: center; page-break-inside: avoid; }
+                    figure.export-diagram img { max-width: 100%; height: auto; }
                     .mermaid, .code-block-card, img { page-break-inside: avoid; }
                     img { max-width: 100%; height: auto; }
                     .copy-code-btn, .toggle-view-btn, .code-block-header .ml-auto, .html-sandbox-toolbar, .bubble-btn, #selectionBubbleToolbar, #bubbleHeadingMenu { display: none !important; }
@@ -290,7 +415,8 @@ class ExportManager {
             </html>
         `;
 
-        const blob = new Blob([docxHtml], { type: 'application/msword;charset=utf-8' });
+        const mhtml = this.buildMhtml(docxHtml, this.exportImages || []);
+        const blob = new Blob([mhtml], { type: 'application/msword' });
         this.triggerDownload(blob, filename);
     }
 
@@ -300,7 +426,7 @@ class ExportManager {
         // We also construct a standalone printable page blob for direct file delivery
         const dateStr = new Date(note.updatedAt || Date.now()).toLocaleDateString();
         const liveSource = document.getElementById('preview-container');
-        const bodyContent = liveSource ? liveSource.innerHTML : `<p>${this.escapeHtml(note.content || '')}</p>`;
+        const bodyContent = this.exportBodyHtml != null ? this.exportBodyHtml : (liveSource ? liveSource.innerHTML : `<p>${this.escapeHtml(note.content || '')}</p>`);
 
         const printableHtml = `
             <!DOCTYPE html>
@@ -392,6 +518,9 @@ class ExportManager {
                         border-radius: 6px !important;
                     }
 
+                    .hidden { display: none !important; }
+                    figure.export-diagram { margin: 16px 0; text-align: center; break-inside: avoid; page-break-inside: avoid; }
+                    figure.export-diagram img { max-width: 100%; height: auto; }
                     /* Code Card presentation */
                     .code-block-card {
                         border: 1px solid #cbd5e1;
