@@ -831,7 +831,7 @@ html:not(.dark) .markdown-body :not(pre) > code {
 }
 
 /* Standalone Markdown Pre (Fallback for basic markdown) */
-.markdown-body pre:not(.code-block-pre) {
+.markdown-body pre:not(.code-block-pre):not(.mermaid) {
     background: var(--code-block-bg) !important;
     padding: 18px 22px !important;
     border-radius: 10px;
@@ -842,7 +842,7 @@ html:not(.dark) .markdown-body :not(pre) > code {
     scrollbar-width: thin;
     scrollbar-color: var(--scrollbar-thumb) transparent;
 }
-html:not(.dark) .markdown-body pre:not(.code-block-pre) {
+html:not(.dark) .markdown-body pre:not(.code-block-pre):not(.mermaid) {
     border-color: var(--code-block-border);
     box-shadow: 0 1px 3px rgba(0, 0, 0, 0.03);
 }
@@ -912,7 +912,7 @@ pre.hljs code,
 html.dark pre.hljs,
 html.dark .hljs,
 html.dark .markdown-body pre code,
-html.dark .markdown-body pre {
+html.dark .markdown-body pre:not(.mermaid) {
     color: #e2e8f0 !important;
     font-weight: 400 !important;
 }
@@ -1003,7 +1003,7 @@ html.dark .hljs-bullet {
 html:not(.dark) pre.hljs,
 html:not(.dark) .hljs,
 html:not(.dark) .markdown-body pre code,
-html:not(.dark) .markdown-body pre {
+html:not(.dark) .markdown-body pre:not(.mermaid) {
     color: #0f172a !important; /* High-contrast slate-900 base text */
     font-weight: 400 !important;
 }
@@ -1241,6 +1241,22 @@ html:not(.dark) .toggle-view-btn:not(.bg-indigo-600):hover {
     border-radius: 0 !important;
     background: transparent !important;
     padding: 20px !important;
+}
+.mermaid-container pre.mermaid {
+    width: 100%;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: none !important;
+    border-radius: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    color: var(--text-primary);
+    overflow-x: auto;
+    text-align: center;
+}
+.mermaid-container pre.mermaid svg {
+    display: block;
+    margin: 0 auto;
 }
 
 /* =====================================================

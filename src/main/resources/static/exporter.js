@@ -2,6 +2,8 @@
 // Generates PDF, DOCX, Long Image (PNG), Vault ZIP, and Markdown with direct download to ~/Downloads/
 // Strict Anti-AI Executive Aesthetics (Swiss Archival Standard / Obsidian Tech-Noir)
 
+import { adaptMermaidSvgForLightTheme } from './markdown.js?v=4.27';
+
 const EXPORT_FONT = "Arial, 'Noto Sans CJK SC', 'Noto Sans CJK JP', 'Noto Sans SC', 'Microsoft YaHei', 'PingFang SC', 'Hiragino Sans', 'Yu Gothic', 'Malgun Gothic', Helvetica, sans-serif";
 
 class ExportManager {
@@ -258,6 +260,7 @@ class ExportManager {
         const doc = new DOMParser().parseFromString(svgText, 'image/svg+xml');
         const svg = doc.documentElement;
         if (!svg || svg.nodeName.toLowerCase() !== 'svg') throw new Error('bad svg');
+        adaptMermaidSvgForLightTheme(svg);
         let w, h;
         const vb = (svg.getAttribute('viewBox') || '').split(/[\s,]+/).map(Number);
         if (vb.length === 4 && vb[2] > 0 && vb[3] > 0) { w = vb[2]; h = vb[3]; }

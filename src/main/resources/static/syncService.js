@@ -1,8 +1,8 @@
 // DevVault — Unified Storage & Sync Repository Facade
 // Decouples storage tiers (IndexedDB, Native File System, REST API) from UI controllers
 
-import { fsSync } from './fsSync.js?v=4.25';
-import { eventBus } from './events.js?v=4.25';
+import { fsSync } from './fsSync.js?v=4.27';
+import { eventBus } from './events.js?v=4.27';
 
 class SyncService {
     constructor() {

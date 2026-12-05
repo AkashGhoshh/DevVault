@@ -8,8 +8,8 @@ let oneDarkTheme = null;
 // =====================================================
 // Antigravity & Notion Slash Commands Catalog (/...)
 // =====================================================
-import { SLASH_COMMANDS } from './slashCommands.js?v=4.25';
-import { showToast } from './toast.js?v=4.25';
+import { SLASH_COMMANDS } from './slashCommands.js?v=4.27';
+import { showToast } from './toast.js?v=4.27';
 
 // Popover State
 let isSlashMenuOpen = false;

@@ -215,6 +215,10 @@ export function toggleBlockView(btn, rawId, prevId, mode) {
             rawBtn.classList.remove('bg-indigo-600', 'text-white');
             rawBtn.classList.add('text-content-muted');
         }
+        const previewContainer = prevEl.closest('#preview-container');
+        if (previewContainer && prevEl.querySelector('.mermaid:not([data-processed="true"])')) {
+            renderPendingMermaids(previewContainer);
+        }
     }
 }
 window.toggleBlockView = toggleBlockView;
@@ -669,6 +673,162 @@ md.renderer.rules.fence = function (tokens, idx, options, env, slf) {
     </div>`;
 };
 
+let mermaidLoadPromise = null;
+let colorProbeCtx = null;
+
+function parseCssColorRgba(rawColor) {
+    if (!rawColor) return null;
+    const trimmed = String(rawColor).trim();
+    if (!trimmed || trimmed === 'none' || trimmed === 'transparent' || trimmed === 'currentColor' || trimmed === 'inherit') {
+        return null;
+    }
+    if (!colorProbeCtx && typeof document !== 'undefined') {
+        const c = document.createElement('canvas');
+        c.width = 1;
+        c.height = 1;
+        colorProbeCtx = c.getContext('2d', { willReadFrequently: true });
+    }
+    if (!colorProbeCtx) return null;
+    // Detect invalid CSS colour strings because Canvas ignores invalid fillStyle writes
+    colorProbeCtx.fillStyle = '#010203';
+    colorProbeCtx.fillStyle = trimmed;
+    const first = colorProbeCtx.fillStyle;
+    colorProbeCtx.fillStyle = '#fefdfc';
+    colorProbeCtx.fillStyle = trimmed;
+    if (colorProbeCtx.fillStyle !== first) return null;
+
+    colorProbeCtx.clearRect(0, 0, 1, 1);
+    colorProbeCtx.fillRect(0, 0, 1, 1);
+    const d = colorProbeCtx.getImageData(0, 0, 1, 1).data;
+    return [d[0], d[1], d[2], d[3] / 255];
+}
+
+function relativeLuminance(r, g, b) {
+    const lin = v => {
+        const s = v / 255;
+        return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+    };
+    return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+}
+
+/**
+ * Lightens dark Mermaid sequence-diagram `rect` highlight blocks when rendered in
+ * Light theme so dark arrows, loop dividers, and labels inside them stay readable.
+ */
+export function adaptMermaidSvgForLightTheme(svgEl) {
+    if (!svgEl) return;
+    svgEl.querySelectorAll('rect.rect').forEach(rect => {
+        const rawFill = (rect.style && rect.style.fill) || rect.getAttribute('fill');
+        const rgba = parseCssColorRgba(rawFill);
+        if (!rgba) return;
+        const [r, g, b, a] = rgba;
+        if (a <= 0.05) return;
+
+        // Effective colour composited against white light-mode paper
+        const er = r * a + 255 * (1 - a);
+        const eg = g * a + 255 * (1 - a);
+        const eb = b * a + 255 * (1 - a);
+        if (relativeLuminance(er, eg, eb) >= 0.25) return;
+
+        const lr = Math.round(r * 0.1 + 255 * 0.9);
+        const lg = Math.round(g * 0.1 + 255 * 0.9);
+        const lb = Math.round(b * 0.1 + 255 * 0.9);
+        const lightFill = `rgb(${lr}, ${lg}, ${lb})`;
+
+        rect.setAttribute('fill', lightFill);
+        if (rect.style) rect.style.fill = lightFill;
+
+        const rawStroke = (rect.style && rect.style.stroke) || rect.getAttribute('stroke');
+        const strokeRgba = parseCssColorRgba(rawStroke);
+        const needsBorder = !rawStroke || rawStroke === 'none' || !strokeRgba ||
+            relativeLuminance(strokeRgba[0], strokeRgba[1], strokeRgba[2]) < 0.25;
+        if (needsBorder) {
+            const sr = Math.round(r * 0.35 + 255 * 0.65);
+            const sg = Math.round(g * 0.35 + 255 * 0.65);
+            const sb = Math.round(b * 0.35 + 255 * 0.65);
+            const subtleStroke = `rgb(${sr}, ${sg}, ${sb})`;
+            rect.setAttribute('stroke', subtleStroke);
+            if (rect.style) rect.style.stroke = subtleStroke;
+            if (!rect.getAttribute('stroke-width')) rect.setAttribute('stroke-width', '1');
+        }
+    });
+}
+
+async function ensureMermaidLoaded() {
+    if (window.mermaid) return window.mermaid;
+    if (!mermaidLoadPromise) {
+        mermaidLoadPromise = import('https://cdnjs.cloudflare.com/ajax/libs/mermaid/10.9.0/mermaid.esm.min.mjs')
+            .then(mod => (window.mermaid = mod.default || mod));
+    }
+    return mermaidLoadPromise;
+}
+
+function attachMermaidZoomHandlers(previewContainer) {
+    previewContainer.querySelectorAll('.mermaid svg').forEach(svg => {
+        if (svg.dataset.zoomBound === '1') return;
+        svg.dataset.zoomBound = '1';
+        svg.classList.add('cursor-zoom-in', 'hover:opacity-90', 'transition-opacity');
+        svg.addEventListener('click', (e) => {
+            e.stopPropagation();
+            import('./modals.js?v=4.27').then(m => m.openDiagramModal(svg.outerHTML || svg));
+        });
+    });
+}
+
+/**
+ * Render any unprocessed Mermaid diagrams inside a visible preview container.
+ * Defers rendering when elements are hidden/zero-width so width-dependent diagrams (e.g. gantt) lay out cleanly once shown.
+ */
+export async function renderPendingMermaids(previewContainer, expectedRenderSeq = previewRenderSeq) {
+    if (!previewContainer || expectedRenderSeq !== previewRenderSeq) return;
+
+    const allPending = Array.from(previewContainer.querySelectorAll('.mermaid:not([data-processed="true"])'));
+    if (allPending.length === 0) {
+        delete previewContainer.dataset.mermaidPending;
+        return;
+    }
+
+    const visibleEls = allPending.filter(el => el.offsetWidth > 0 && el.offsetParent !== null);
+    if (visibleEls.length === 0) {
+        previewContainer.dataset.mermaidPending = '1';
+        return;
+    }
+    if (visibleEls.length === allPending.length) {
+        delete previewContainer.dataset.mermaidPending;
+    } else {
+        previewContainer.dataset.mermaidPending = '1';
+    }
+
+    try {
+        const mermaidApi = await ensureMermaidLoaded();
+        if (expectedRenderSeq !== previewRenderSeq || !previewContainer.isConnected) return;
+
+        const readyEls = visibleEls.filter(el => el.isConnected && el.offsetWidth > 0 && el.offsetParent !== null);
+        if (readyEls.length === 0) {
+            previewContainer.dataset.mermaidPending = '1';
+            return;
+        }
+
+        const isDark = document.documentElement.classList.contains('dark');
+        mermaidApi.initialize({
+            startOnLoad: false,
+            theme: isDark ? 'dark' : 'default',
+            securityLevel: 'strict'
+        });
+
+        await mermaidApi.run({ nodes: readyEls });
+        if (expectedRenderSeq !== previewRenderSeq || !previewContainer.isConnected) return;
+
+        if (!isDark) {
+            readyEls.forEach(el => adaptMermaidSvgForLightTheme(el.querySelector('svg')));
+        }
+
+        attachMermaidZoomHandlers(previewContainer);
+    } catch (e) {
+        console.warn("Mermaid error:", e);
+    }
+}
+
 // Render full preview pipeline
 let previewRenderSeq = 0;
 
@@ -805,7 +965,7 @@ export async function renderPreview(rawContent, previewContainer) {
             e.stopPropagation();
             const source = safeDecodeURIComponent(btn.dataset.code || '');
             if (!source) return;
-            import('./modals.js?v=4.25').then(m => {
+            import('./modals.js?v=4.27').then(m => {
                 m.openHtmlModal(source);
             });
         });
@@ -853,7 +1013,7 @@ export async function renderPreview(rawContent, previewContainer) {
         img.classList.add('cursor-zoom-in', 'hover:opacity-95', 'transition-opacity');
         img.addEventListener('click', (e) => {
             e.stopPropagation();
-            import('./modals.js?v=4.25').then(m => m.openDiagramModal(`<img src="${img.src}" alt="${img.alt || 'Image Preview'}" style="max-width:90vw;max-height:85vh;border-radius:12px;box-shadow:0 25px 50px -12px rgba(0,0,0,0.7);object-fit:contain;">`));
+            import('./modals.js?v=4.27').then(m => m.openDiagramModal(`<img src="${img.src}" alt="${img.alt || 'Image Preview'}" style="max-width:90vw;max-height:85vh;border-radius:12px;box-shadow:0 25px 50px -12px rgba(0,0,0,0.7);object-fit:contain;">`));
         });
     });
 
@@ -861,33 +1021,14 @@ export async function renderPreview(rawContent, previewContainer) {
     // A newer render superseded this one: its DOM replaced ours, so don't post-process stale nodes
     if (renderSeq !== previewRenderSeq) return;
 
-    if (previewContainer.querySelector('.mermaid')) {
-        try {
-            if (!window.mermaid) {
-                const mermaidModule = await import('https://cdnjs.cloudflare.com/ajax/libs/mermaid/10.9.0/mermaid.esm.min.mjs');
-                window.mermaid = mermaidModule.default || mermaidModule;
-                const isDark = document.documentElement.classList.contains('dark');
-                window.mermaid.initialize({
-                    startOnLoad: false,
-                    theme: isDark ? 'dark' : 'default',
-                    securityLevel: 'strict'
-                });
+    if (!previewContainer._hasDetailsMermaidHook) {
+        previewContainer._hasDetailsMermaidHook = true;
+        previewContainer.addEventListener('toggle', (e) => {
+            if (e.target && e.target.open && e.target.querySelector('.mermaid:not([data-processed="true"])')) {
+                renderPendingMermaids(previewContainer);
             }
-            await window.mermaid.run({
-                querySelector: '.mermaid'
-            });
-
-            // Make rendered Mermaid SVGs zoomable on click
-            const renderedMermaids = previewContainer.querySelectorAll('.mermaid svg');
-            renderedMermaids.forEach(svg => {
-                svg.classList.add('cursor-zoom-in', 'hover:opacity-90', 'transition-opacity');
-                svg.addEventListener('click', (e) => {
-                    e.stopPropagation();
-                    import('./modals.js?v=4.25').then(m => m.openDiagramModal(svg.outerHTML || svg));
-                });
-            });
-        } catch (e) {
-            console.warn("Mermaid error:", e);
-        }
+        }, true);
     }
+
+    await renderPendingMermaids(previewContainer, renderSeq);
 }

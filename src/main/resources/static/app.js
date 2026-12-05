@@ -2,20 +2,20 @@
 // Linear & Raycast Tech-Noir Architecture & Dark/Light Theming
 // Impeccable Craft & UI-UX Pro Max Design System
 
-import { setupEditor, setEditorContent, getEditorContent, focusEditor, updateEditorTheme, applyFormatting, openFindReplace, closeFindReplace, showPreviewSelectionBubble, hidePreviewSelectionBubble, syncPreviewSelectionToEditor } from './editor.js?v=4.25';
-import { renderPreview, copyToClipboard, toggleBlockView } from './markdown.js?v=4.25';
-import { initSidebar, renderSidebar, clearSearch, getSelectedTag, setSelectedTag } from './sidebar.js?v=4.25';
-import { showDialog, initDiagramModal, closeDiagramModal, openSettingsModal, closeSettingsModal, initSettingsModal, applyEditorTypography } from './modals.js?v=4.25';
-import { fsSync } from './fsSync.js?v=4.25';
-import { exporter } from './exporter.js?v=4.25';
-import { syncService } from './syncService.js?v=4.25';
-import { eventBus } from './events.js?v=4.25';
-import { showToast } from './toast.js?v=4.25';
-import { openTrash } from './trash.js?v=4.25';
-import { initCommandPalette } from './palette.js?v=4.25';
-import { initShortcuts, openCheatsheet } from './shortcuts.js?v=4.25';
-import { initMoreMenu } from './moremenu.js?v=4.25';
-import { toggleFocusMode, noteViewModeChanged } from './focus.js?v=4.25';
+import { setupEditor, setEditorContent, getEditorContent, focusEditor, updateEditorTheme, applyFormatting, openFindReplace, closeFindReplace, showPreviewSelectionBubble, hidePreviewSelectionBubble, syncPreviewSelectionToEditor } from './editor.js?v=4.27';
+import { renderPreview, renderPendingMermaids, copyToClipboard, toggleBlockView } from './markdown.js?v=4.27';
+import { initSidebar, renderSidebar, clearSearch, getSelectedTag, setSelectedTag } from './sidebar.js?v=4.27';
+import { showDialog, initDiagramModal, closeDiagramModal, openSettingsModal, closeSettingsModal, initSettingsModal, applyEditorTypography } from './modals.js?v=4.27';
+import { fsSync } from './fsSync.js?v=4.27';
+import { exporter } from './exporter.js?v=4.27';
+import { syncService } from './syncService.js?v=4.27';
+import { eventBus } from './events.js?v=4.27';
+import { showToast } from './toast.js?v=4.27';
+import { openTrash } from './trash.js?v=4.27';
+import { initCommandPalette } from './palette.js?v=4.27';
+import { initShortcuts, openCheatsheet } from './shortcuts.js?v=4.27';
+import { initMoreMenu } from './moremenu.js?v=4.27';
+import { toggleFocusMode, noteViewModeChanged } from './focus.js?v=4.27';
 
 // Global accessibility for modals & settings
 window.openSettingsModal = openSettingsModal;
@@ -50,6 +50,26 @@ export function getSavedTheme() {
     return localStorage.getItem('devvault_theme') || 'dark';
 }
 
+function syncMermaidThemeAndPreview(isDark) {
+    if (window.mermaid) {
+        try {
+            window.mermaid.initialize({ startOnLoad: false, theme: isDark ? 'dark' : 'default', securityLevel: 'strict' });
+        } catch (e) {
+            // ignore if mermaid not ready
+        }
+    }
+
+    const activeNote = notes.find(n => n.id === currentNoteId);
+    if (activeNote) {
+        const previewContainer = document.getElementById('preview-container');
+        if (previewContainer) {
+            const editorMounted = !!document.querySelector('#editor-container .cm-editor');
+            const content = editorMounted ? getEditorContent() : activeNote.content;
+            renderPreview(content, previewContainer);
+        }
+    }
+}
+
 export function setTheme(theme) {
     const isDark = theme === 'dark';
     const themeIcon = document.getElementById('themeIcon');
@@ -69,22 +89,7 @@ export function setTheme(theme) {
     localStorage.setItem('devvault_theme', isDark ? 'dark' : 'light');
 
     updateEditorTheme(isDark);
-
-    if (window.mermaid) {
-        try {
-            mermaid.initialize({ startOnLoad: false, theme: isDark ? 'dark' : 'default' });
-        } catch (e) {
-            // ignore if mermaid not ready
-        }
-    }
-
-    const activeNote = notes.find(n => n.id === currentNoteId);
-    if (activeNote) {
-        const previewContainer = document.getElementById('preview-container');
-        if (previewContainer) {
-            renderPreview(activeNote.content, previewContainer);
-        }
-    }
+    syncMermaidThemeAndPreview(isDark);
 
     eventBus.emit('theme:changed', { theme: isDark ? 'dark' : 'light', isDark });
 }
@@ -128,16 +133,8 @@ export function setColorGrade(grade) {
     });
 
     // Re-render Mermaid diagrams if preview is mounted
-    if (window.mermaid) {
-        try {
-            const isDark = document.documentElement.classList.contains('dark');
-            mermaid.initialize({ startOnLoad: false, theme: isDark ? 'dark' : 'default' });
-            const activeNote = notes.find(n => n.id === currentNoteId);
-            if (activeNote) {
-                const previewContainer = document.getElementById('preview-container');
-                renderPreview(activeNote.content, previewContainer);
-            }
-        } catch(e) {}
+    if (window.mermaid || document.querySelector('#preview-container .mermaid')) {
+        syncMermaidThemeAndPreview(document.documentElement.classList.contains('dark'));
     }
 }
 window.setColorGrade = setColorGrade;
@@ -1365,6 +1362,7 @@ export function toggleAppMode(mode, { persist = true } = {}) {
             editorSection.style.width = '100%';
         }
         if (previewSection) {
+            previewSection.classList.remove('flex', 'md:flex');
             previewSection.classList.add('hidden');
         }
         if (resizer) resizer.classList.add('hidden');
@@ -1374,8 +1372,8 @@ export function toggleAppMode(mode, { persist = true } = {}) {
             editorSection.classList.add('hidden');
         }
         if (previewSection) {
-            previewSection.classList.remove('hidden', 'w-1/2');
-            previewSection.classList.add('w-full');
+            previewSection.classList.remove('hidden', 'md:flex', 'w-1/2');
+            previewSection.classList.add('flex', 'w-full');
             previewSection.style.width = '100%';
         }
         if (resizer) resizer.classList.add('hidden');
@@ -1388,11 +1386,20 @@ export function toggleAppMode(mode, { persist = true } = {}) {
             editorSection.style.width = '50%';
         }
         if (previewSection) {
-            previewSection.classList.remove('hidden', 'w-full');
-            previewSection.classList.add('w-1/2');
+            previewSection.classList.remove('hidden', 'md:flex', 'w-full');
+            previewSection.classList.add('flex', 'w-1/2');
             previewSection.style.width = '50%';
         }
         if (resizer) resizer.classList.remove('hidden');
+    }
+
+    if (mode !== 'edit') {
+        requestAnimationFrame(() => {
+            const previewContainer = document.getElementById('preview-container');
+            if (previewContainer && previewContainer.dataset.mermaidPending === '1') {
+                renderPendingMermaids(previewContainer);
+            }
+        });
     }
 }
 window.toggleAppMode = toggleAppMode;

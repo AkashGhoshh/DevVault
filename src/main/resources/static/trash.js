@@ -1,6 +1,6 @@
 // DevVault — Trash panel (browse, restore and permanently delete notes removed in the last 30 days)
 
-import { showToast } from './toast.js?v=4.25';
+import { showToast } from './toast.js?v=4.27';
 
 const RETENTION_DAYS = 30;
 let overlay = null;
