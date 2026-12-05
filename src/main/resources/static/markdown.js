@@ -1,7 +1,7 @@
 // DevVault — Markdown Parsing, Syntax Highlighting & Visuals Module
 
 // Initialize Markdown-it: Prefer instant UMD window.markdownit, fallback to ESM
-const MarkdownItConstructor = window.markdownit || (await import('https://esm.sh/markdown-it')).default;
+const MarkdownItConstructor = window.markdownit || (await import('https://esm.sh/markdown-it@13.0.2')).default;
 
 // Standard Developer Language Aliases Map
 const LANG_ALIASES = {

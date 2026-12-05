@@ -1271,12 +1271,12 @@ function replaceAllMatches() {
 
 // Parallel module preloader: fetch all CodeMirror 6 modules concurrently on script load
 const cmModulesPromise = Promise.all([
-    import('https://esm.sh/@codemirror/state'),
-    import('https://esm.sh/@codemirror/view'),
-    import('https://esm.sh/@codemirror/commands'),
-    import('https://esm.sh/codemirror'),
-    import('https://esm.sh/@codemirror/lang-markdown'),
-    import('https://esm.sh/@codemirror/theme-one-dark')
+    import('https://esm.sh/@codemirror/state@6.7.6'),
+    import('https://esm.sh/@codemirror/view@6.44.2'),
+    import('https://esm.sh/@codemirror/commands@6.11.2'),
+    import('https://esm.sh/codemirror@6.0.2'),
+    import('https://esm.sh/@codemirror/lang-markdown@6.5.3'),
+    import('https://esm.sh/@codemirror/theme-one-dark@6.1.3')
 ]);
 
 export async function setupEditor(container, initialContent, onChange) {
