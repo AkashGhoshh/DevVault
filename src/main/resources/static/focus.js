@@ -1,8 +1,8 @@
 // DevVault — Focus mode: hide the chrome, keep only the writing column
 
-import { showToast } from './toast.js?v=4.23';
-import { isModalOpen } from './shortcuts.js?v=4.23';
-import { focusEditor } from './editor.js?v=4.23';
+import { showToast } from './toast.js?v=4.24';
+import { isModalOpen } from './shortcuts.js?v=4.24';
+import { focusEditor } from './editor.js?v=4.24';
 
 let active = false;
 let prevMode = 'edit';

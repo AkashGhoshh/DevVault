@@ -2,20 +2,20 @@
 // Linear & Raycast Tech-Noir Architecture & Dark/Light Theming
 // Impeccable Craft & UI-UX Pro Max Design System
 
-import { setupEditor, setEditorContent, getEditorContent, focusEditor, updateEditorTheme, applyFormatting, openFindReplace, closeFindReplace, showPreviewSelectionBubble, hidePreviewSelectionBubble, syncPreviewSelectionToEditor } from './editor.js?v=4.23';
-import { renderPreview, copyToClipboard, toggleBlockView } from './markdown.js?v=4.23';
-import { initSidebar, renderSidebar, clearSearch, getSelectedTag, setSelectedTag } from './sidebar.js?v=4.23';
-import { showDialog, initDiagramModal, closeDiagramModal, openSettingsModal, closeSettingsModal, initSettingsModal, applyEditorTypography } from './modals.js?v=4.23';
-import { fsSync } from './fsSync.js?v=4.23';
-import { exporter } from './exporter.js?v=4.23';
-import { syncService } from './syncService.js?v=4.23';
-import { eventBus } from './events.js?v=4.23';
-import { showToast } from './toast.js?v=4.23';
-import { openTrash } from './trash.js?v=4.23';
-import { initCommandPalette } from './palette.js?v=4.23';
-import { initShortcuts, openCheatsheet } from './shortcuts.js?v=4.23';
-import { initMoreMenu } from './moremenu.js?v=4.23';
-import { toggleFocusMode, noteViewModeChanged } from './focus.js?v=4.23';
+import { setupEditor, setEditorContent, getEditorContent, focusEditor, updateEditorTheme, applyFormatting, openFindReplace, closeFindReplace, showPreviewSelectionBubble, hidePreviewSelectionBubble, syncPreviewSelectionToEditor } from './editor.js?v=4.24';
+import { renderPreview, copyToClipboard, toggleBlockView } from './markdown.js?v=4.24';
+import { initSidebar, renderSidebar, clearSearch, getSelectedTag, setSelectedTag } from './sidebar.js?v=4.24';
+import { showDialog, initDiagramModal, closeDiagramModal, openSettingsModal, closeSettingsModal, initSettingsModal, applyEditorTypography } from './modals.js?v=4.24';
+import { fsSync } from './fsSync.js?v=4.24';
+import { exporter } from './exporter.js?v=4.24';
+import { syncService } from './syncService.js?v=4.24';
+import { eventBus } from './events.js?v=4.24';
+import { showToast } from './toast.js?v=4.24';
+import { openTrash } from './trash.js?v=4.24';
+import { initCommandPalette } from './palette.js?v=4.24';
+import { initShortcuts, openCheatsheet } from './shortcuts.js?v=4.24';
+import { initMoreMenu } from './moremenu.js?v=4.24';
+import { toggleFocusMode, noteViewModeChanged } from './focus.js?v=4.24';
 
 // Global accessibility for modals & settings
 window.openSettingsModal = openSettingsModal;
@@ -476,6 +476,40 @@ async function saveNoteContentNow(id, content) {
                     await createOnServer();
                 } else {
                     serverOk = false;
+                }
+            } else if (res.status === 409) {
+                // Another tab/device saved this note first. Keep their version as a separate note,
+                // then save ours on top, so neither side's text is lost.
+                try {
+                    const latestRes = await fetch(`/api/pastes/${encodeURIComponent(note.cloudId)}`);
+                    if (latestRes.ok) {
+                        const latest = await latestRes.json();
+                        if (latest.content !== content) {
+                            await fetch('/api/pastes', {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({
+                                    title: `${(latest.title || 'Untitled Note').slice(0, MAX_FIELD_LEN - 14)} (other edit)`,
+                                    content: latest.content || '',
+                                    tags: latest.tags || '',
+                                    isPinned: false,
+                                    folder: latest.folder || 'General'
+                                })
+                            });
+                        }
+                        const retry = await fetch(`/api/pastes/${encodeURIComponent(note.cloudId)}`, {
+                            method: 'PUT',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify(payload)
+                        });
+                        if (!retry.ok) serverOk = false;
+                        else showToast({ type: 'warning', message: 'This note was edited elsewhere. The other version was kept as "(other edit)".' });
+                    } else {
+                        serverOk = false;
+                    }
+                } catch (err) {
+                    serverOk = false;
+                    console.warn('Conflict resolution failed', err);
                 }
             } else if (!res.ok) {
                 serverOk = false;
