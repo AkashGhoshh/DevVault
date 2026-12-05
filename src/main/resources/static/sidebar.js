@@ -360,7 +360,7 @@ function createNoteItemElement(note, currentNoteId, isPinnedSection = false) {
 
     // Last-edited time: fades out while the row actions are showing
     const timeEl = document.createElement('span');
-    timeEl.className = 'note-time text-[10px] text-content-muted font-mono shrink-0 ml-2';
+    timeEl.className = 'note-time text-[10px] text-content-muted font-mono shrink-0 pr-1.5';
     timeEl.textContent = timeAgo(note.updatedAt);
 
     // Pin Toggle Button
@@ -401,8 +401,13 @@ function createNoteItemElement(note, currentNoteId, isPinnedSection = false) {
     actionsDiv.appendChild(delBtn);
 
     item.appendChild(leftDiv);
-    if (timeEl.textContent) item.appendChild(timeEl);
-    item.appendChild(actionsDiv);
+    // Time and actions share one right-aligned cell: the time sits at the row's right edge and is
+    // swapped for the actions on hover, instead of floating beside an invisible actions block.
+    const metaDiv = document.createElement('div');
+    metaDiv.className = 'note-meta';
+    if (timeEl.textContent) metaDiv.appendChild(timeEl);
+    metaDiv.appendChild(actionsDiv);
+    item.appendChild(metaDiv);
     itemContainer.appendChild(item);
 
     return itemContainer;

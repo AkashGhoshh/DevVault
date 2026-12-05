@@ -2150,7 +2150,9 @@ html.dark .export-menu-item:not([data-action="exit-app"]):hover {
 /* sidebar rows: actions only on hover / keyboard focus (always on for the open note on touch screens) */
 .note-actions { opacity: 0; transition: opacity .12s; }
 .group:hover .note-actions, .note-actions:focus-within { opacity: 1; }
-.group:hover .note-time, .group:focus-within .note-time { display: none; }
+.note-meta { display: grid; align-items: center; justify-items: end; flex-shrink: 0; }
+.note-meta > * { grid-area: 1 / 1; }
+.group:hover .note-time, .group:focus-within .note-time { opacity: 0; visibility: hidden; }
 @media (hover: none) {
     /* no hover on touch: every row shows its actions, with bigger hit areas */
     .note-actions { opacity: 1; }
