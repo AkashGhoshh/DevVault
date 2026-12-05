@@ -805,7 +805,7 @@ export async function renderPreview(rawContent, previewContainer) {
             e.stopPropagation();
             const source = safeDecodeURIComponent(btn.dataset.code || '');
             if (!source) return;
-            import('./modals.js?v=4.14').then(m => {
+            import('./modals.js?v=4.22').then(m => {
                 m.openHtmlModal(source);
             });
         });
@@ -853,7 +853,7 @@ export async function renderPreview(rawContent, previewContainer) {
         img.classList.add('cursor-zoom-in', 'hover:opacity-95', 'transition-opacity');
         img.addEventListener('click', (e) => {
             e.stopPropagation();
-            import('./modals.js?v=4.14').then(m => m.openDiagramModal(`<img src="${img.src}" alt="${img.alt || 'Image Preview'}" style="max-width:90vw;max-height:85vh;border-radius:12px;box-shadow:0 25px 50px -12px rgba(0,0,0,0.7);object-fit:contain;">`));
+            import('./modals.js?v=4.22').then(m => m.openDiagramModal(`<img src="${img.src}" alt="${img.alt || 'Image Preview'}" style="max-width:90vw;max-height:85vh;border-radius:12px;box-shadow:0 25px 50px -12px rgba(0,0,0,0.7);object-fit:contain;">`));
         });
     });
 
@@ -883,7 +883,7 @@ export async function renderPreview(rawContent, previewContainer) {
                 svg.classList.add('cursor-zoom-in', 'hover:opacity-90', 'transition-opacity');
                 svg.addEventListener('click', (e) => {
                     e.stopPropagation();
-                    import('./modals.js?v=4.14').then(m => m.openDiagramModal(svg.outerHTML || svg));
+                    import('./modals.js?v=4.22').then(m => m.openDiagramModal(svg.outerHTML || svg));
                 });
             });
         } catch (e) {
