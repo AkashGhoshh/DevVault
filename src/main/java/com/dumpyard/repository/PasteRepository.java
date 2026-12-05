@@ -10,7 +10,7 @@ import java.util.List;
 @Repository
 public interface PasteRepository extends JpaRepository<Paste, Long> {
 
-    List<Paste> findByDeletedAtIsNull();
+    List<Paste> findByDeletedAtIsNullOrderByIdAsc();
 
     List<Paste> findByDeletedAtIsNotNullOrderByDeletedAtDesc();
 

@@ -1,14 +1,14 @@
 package com.dumpyard.dto;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 
 public record ErrorResponse(
-    LocalDateTime timestamp,
+    Instant timestamp,
     int status,
     String error,
     String message
 ) {
     public static ErrorResponse of(int status, String error, String message) {
-        return new ErrorResponse(LocalDateTime.now(), status, error, message);
+        return new ErrorResponse(Instant.now(), status, error, message);
     }
 }

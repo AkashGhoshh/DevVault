@@ -4,6 +4,7 @@ import com.dumpyard.dto.CreatePasteRequest;
 import com.dumpyard.dto.PasteResponse;
 import com.dumpyard.dto.UpdatePasteRequest;
 import com.dumpyard.entity.Paste;
+import com.dumpyard.exception.PasteConflictException;
 import com.dumpyard.exception.PasteNotFoundException;
 import com.dumpyard.repository.PasteRepository;
 import org.slf4j.Logger;
@@ -48,11 +49,11 @@ public class PasteServiceImpl implements PasteService {
     @Transactional
     public PasteResponse createPaste(CreatePasteRequest request) {
         Paste paste = new Paste();
-        paste.setTitle(request.title() != null && !request.title().isBlank() ? request.title() : "Untitled Note");
-        paste.setContent(request.content());
-        paste.setTags(request.tags() != null ? request.tags() : "");
+        paste.setTitle(request.title() != null && !request.title().isBlank() ? clean(request.title()) : "Untitled Note");
+        paste.setContent(clean(request.content()));
+        paste.setTags(request.tags() != null ? clean(request.tags()) : "");
         paste.setIsPinned(request.isPinned() != null ? request.isPinned() : false);
-        paste.setFolder(request.folder() != null && !request.folder().isBlank() ? request.folder() : "General");
+        paste.setFolder(request.folder() != null && !request.folder().isBlank() ? clean(request.folder()) : "General");
         paste.setCreatedAt(LocalDateTime.now());
         paste.setUpdatedAt(LocalDateTime.now());
 
@@ -67,7 +68,7 @@ public class PasteServiceImpl implements PasteService {
 
     @Override
     public List<PasteResponse> getAllPastes() {
-        return pasteRepository.findByDeletedAtIsNull()
+        return pasteRepository.findByDeletedAtIsNullOrderByIdAsc()
                 .stream()
                 .map(this::toResponse)
                 .toList();
@@ -77,23 +78,26 @@ public class PasteServiceImpl implements PasteService {
     @Transactional
     public PasteResponse updatePaste(Long id, UpdatePasteRequest request) {
         Paste paste = findLive(id);
+        if (request.version() != null && !request.version().equals(paste.getVersion())) {
+            throw new PasteConflictException("Note was modified elsewhere (version " + paste.getVersion() + ")");
+        }
 
         if (request.title() != null && !request.title().isBlank()) {
-            paste.setTitle(request.title());
+            paste.setTitle(clean(request.title()));
         }
-        paste.setContent(request.content());
+        paste.setContent(clean(request.content()));
         if (request.tags() != null) {
-            paste.setTags(request.tags());
+            paste.setTags(clean(request.tags()));
         }
         if (request.isPinned() != null) {
             paste.setIsPinned(request.isPinned());
         }
         if (request.folder() != null && !request.folder().isBlank()) {
-            paste.setFolder(request.folder());
+            paste.setFolder(clean(request.folder()));
         }
         paste.setUpdatedAt(LocalDateTime.now());
 
-        Paste updated = pasteRepository.save(paste);
+        Paste updated = pasteRepository.saveAndFlush(paste);
         return toResponse(updated);
     }
 
@@ -144,6 +148,11 @@ public class PasteServiceImpl implements PasteService {
         return removed;
     }
 
+    /** NUL characters are rejected by PostgreSQL text columns (would surface as a 500), so drop them. */
+    private static String clean(String value) {
+        return value == null ? null : value.replace("\u0000", "");
+    }
+
     private PasteResponse toResponse(Paste paste) {
         return new PasteResponse(
                 paste.getId(),
@@ -152,9 +161,10 @@ public class PasteServiceImpl implements PasteService {
                 paste.getTags() != null ? paste.getTags() : "",
                 paste.getIsPinned() != null ? paste.getIsPinned() : false,
                 paste.getFolder() != null ? paste.getFolder() : "General",
-                paste.getCreatedAt(),
-                paste.getUpdatedAt(),
-                paste.getDeletedAt()
+                PasteResponse.toInstant(paste.getCreatedAt()),
+                PasteResponse.toInstant(paste.getUpdatedAt()),
+                PasteResponse.toInstant(paste.getDeletedAt()),
+                paste.getVersion() != null ? paste.getVersion() : 0L
         );
     }
 }

@@ -10,6 +10,11 @@ public class Paste {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    /** Optimistic lock: bumped on every update so concurrent writers cannot silently overwrite each other. */
+    @Version
+    @Column(columnDefinition = "bigint default 0 not null")
+    private Long version = 0L;
+
     private String title;
 
     @Column(columnDefinition = "TEXT")
@@ -31,6 +36,14 @@ public class Paste {
 
     public void setId(Long id) {
         this.id = id;
+    }
+
+    public Long getVersion() {
+        return version;
+    }
+
+    public void setVersion(Long version) {
+        this.version = version;
     }
 
     public String getTitle() {

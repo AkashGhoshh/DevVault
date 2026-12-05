@@ -3,6 +3,7 @@ package com.dumpyard.exception;
 import com.dumpyard.dto.ErrorResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -16,13 +17,23 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
-@RestControllerAdvice(basePackages = "com.dumpyard.controller")
+@RestControllerAdvice
 public class GlobalExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
+    @ExceptionHandler({PasteConflictException.class, OptimisticLockingFailureException.class})
+    public ResponseEntity<ErrorResponse> handleConflict(Exception ex) {
+        return error(HttpStatus.CONFLICT, "Note was modified elsewhere; reload and retry");
+    }
+
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<ErrorResponse> handleUnreadable(HttpMessageNotReadableException ex) {
+        for (Throwable t = ex; t != null; t = t.getCause()) {
+            if (t.getClass().getName().endsWith("StreamConstraintsException")) {
+                return error(HttpStatus.PAYLOAD_TOO_LARGE, "Request body is too large");
+            }
+        }
         return error(HttpStatus.BAD_REQUEST, "Malformed or missing request body");
     }
 
@@ -56,6 +67,11 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<ErrorResponse> handleValidationErrors(MethodArgumentNotValidException ex) {
+        boolean tooLarge = ex.getBindingResult().getFieldErrors().stream()
+                .anyMatch(err -> "Size".equals(err.getCode()) && "content".equals(err.getField()));
+        if (tooLarge) {
+            return error(HttpStatus.PAYLOAD_TOO_LARGE, "content: Content is too large");
+        }
         String firstError = ex.getBindingResult().getFieldErrors().stream()
                 .map(err -> err.getField() + ": " + err.getDefaultMessage())
                 .findFirst()

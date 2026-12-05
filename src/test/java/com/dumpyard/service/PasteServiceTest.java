@@ -78,7 +78,7 @@ class PasteServiceTest {
 
     @Test
     void testGetAllPastes() {
-        when(pasteRepository.findByDeletedAtIsNull()).thenReturn(List.of(paste));
+        when(pasteRepository.findByDeletedAtIsNullOrderByIdAsc()).thenReturn(List.of(paste));
 
         List<PasteResponse> all = pasteService.getAllPastes();
 
@@ -89,12 +89,12 @@ class PasteServiceTest {
     @Test
     void testUpdatePaste_Success() {
         when(pasteRepository.findById(1L)).thenReturn(Optional.of(paste));
-        when(pasteRepository.save(any(Paste.class))).thenReturn(paste);
+        when(pasteRepository.saveAndFlush(any(Paste.class))).thenReturn(paste);
 
         PasteResponse response = pasteService.updatePaste(1L, new UpdatePasteRequest("Updated Title", "New Content"));
 
         assertNotNull(response);
-        verify(pasteRepository, times(1)).save(paste);
+        verify(pasteRepository, times(1)).saveAndFlush(paste);
     }
 
     @Test
@@ -200,11 +200,40 @@ class PasteServiceTest {
     @Test
     void testUpdatePaste_WithTagsAndPin() {
         when(pasteRepository.findById(1L)).thenReturn(Optional.of(paste));
-        when(pasteRepository.save(any(Paste.class))).thenReturn(paste);
+        when(pasteRepository.saveAndFlush(any(Paste.class))).thenReturn(paste);
 
         PasteResponse response = pasteService.updatePaste(1L, new UpdatePasteRequest("Updated Title", "New Content", "backend", false, "Backend"));
 
         assertNotNull(response);
-        verify(pasteRepository, times(1)).save(paste);
+        verify(pasteRepository, times(1)).saveAndFlush(paste);
+    }
+
+    @Test
+    void createStripsNulCharacters() {
+        when(pasteRepository.save(org.mockito.ArgumentMatchers.any(com.dumpyard.entity.Paste.class)))
+                .thenAnswer(inv -> inv.getArgument(0));
+        var res = pasteService.createPaste(new com.dumpyard.dto.CreatePasteRequest("a\u0000b", "x\u0000y"));
+        org.junit.jupiter.api.Assertions.assertEquals("ab", res.title());
+        org.junit.jupiter.api.Assertions.assertEquals("xy", res.content());
+    }
+
+    @Test
+    void updateWithStaleVersionIsRejected() {
+        com.dumpyard.entity.Paste p = new com.dumpyard.entity.Paste();
+        p.setId(7L); p.setTitle("t"); p.setContent("c"); p.setVersion(3L);
+        when(pasteRepository.findById(7L)).thenReturn(java.util.Optional.of(p));
+        org.junit.jupiter.api.Assertions.assertThrows(com.dumpyard.exception.PasteConflictException.class,
+                () -> pasteService.updatePaste(7L, new UpdatePasteRequest("t", "new", "", false, "General", 2L)));
+    }
+
+    @Test
+    void updateWithCurrentVersionSucceeds() {
+        com.dumpyard.entity.Paste p = new com.dumpyard.entity.Paste();
+        p.setId(7L); p.setTitle("t"); p.setContent("c"); p.setVersion(3L);
+        when(pasteRepository.findById(7L)).thenReturn(java.util.Optional.of(p));
+        when(pasteRepository.saveAndFlush(org.mockito.ArgumentMatchers.any(com.dumpyard.entity.Paste.class)))
+                .thenAnswer(inv -> inv.getArgument(0));
+        var res = pasteService.updatePaste(7L, new UpdatePasteRequest("t", "new", "", false, "General", 3L));
+        org.junit.jupiter.api.Assertions.assertEquals("new", res.content());
     }
 }
