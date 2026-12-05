@@ -6,6 +6,10 @@ import com.dumpyard.dto.UpdatePasteRequest;
 import com.dumpyard.entity.Paste;
 import com.dumpyard.exception.PasteNotFoundException;
 import com.dumpyard.repository.PasteRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -16,10 +20,28 @@ import java.util.List;
 @Transactional(readOnly = true)
 public class PasteServiceImpl implements PasteService {
 
-    private final PasteRepository pasteRepository;
+    private static final Logger log = LoggerFactory.getLogger(PasteServiceImpl.class);
 
-    public PasteServiceImpl(PasteRepository pasteRepository) {
+    private final PasteRepository pasteRepository;
+    private final int trashRetentionDays;
+
+    public PasteServiceImpl(PasteRepository pasteRepository,
+                            @Value("${devvault.trash.retention-days:30}") int trashRetentionDays) {
         this.pasteRepository = pasteRepository;
+        this.trashRetentionDays = trashRetentionDays;
+    }
+
+    /** A trashed note behaves as if it does not exist for normal reads and writes. */
+    private Paste findLive(Long id) {
+        return pasteRepository.findById(id)
+                .filter(p -> p.getDeletedAt() == null)
+                .orElseThrow(() -> new PasteNotFoundException("Paste not found with id: " + id));
+    }
+
+    private Paste findTrashed(Long id) {
+        return pasteRepository.findById(id)
+                .filter(p -> p.getDeletedAt() != null)
+                .orElseThrow(() -> new PasteNotFoundException("Trashed paste not found with id: " + id));
     }
 
     @Override
@@ -40,14 +62,12 @@ public class PasteServiceImpl implements PasteService {
 
     @Override
     public PasteResponse getPaste(Long id) {
-        Paste paste = pasteRepository.findById(id)
-                .orElseThrow(() -> new PasteNotFoundException("Paste not found with id: " + id));
-        return toResponse(paste);
+        return toResponse(findLive(id));
     }
 
     @Override
     public List<PasteResponse> getAllPastes() {
-        return pasteRepository.findAll()
+        return pasteRepository.findByDeletedAtIsNull()
                 .stream()
                 .map(this::toResponse)
                 .toList();
@@ -56,8 +76,7 @@ public class PasteServiceImpl implements PasteService {
     @Override
     @Transactional
     public PasteResponse updatePaste(Long id, UpdatePasteRequest request) {
-        Paste paste = pasteRepository.findById(id)
-                .orElseThrow(() -> new PasteNotFoundException("Paste not found with id: " + id));
+        Paste paste = findLive(id);
 
         if (request.title() != null && !request.title().isBlank()) {
             paste.setTitle(request.title());
@@ -81,10 +100,48 @@ public class PasteServiceImpl implements PasteService {
     @Override
     @Transactional
     public void deletePaste(Long id) {
-        if (!pasteRepository.existsById(id)) {
-            throw new PasteNotFoundException("Paste not found with id: " + id);
+        Paste paste = findLive(id);
+        paste.setDeletedAt(LocalDateTime.now());
+        pasteRepository.save(paste);
+    }
+
+    @Override
+    public List<PasteResponse> getTrash() {
+        return pasteRepository.findByDeletedAtIsNotNullOrderByDeletedAtDesc()
+                .stream()
+                .map(this::toResponse)
+                .toList();
+    }
+
+    @Override
+    @Transactional
+    public PasteResponse restorePaste(Long id) {
+        Paste paste = findTrashed(id);
+        paste.setDeletedAt(null);
+        return toResponse(pasteRepository.save(paste));
+    }
+
+    @Override
+    @Transactional
+    public void deletePastePermanently(Long id) {
+        pasteRepository.delete(findTrashed(id));
+    }
+
+    @Override
+    @Transactional
+    public long emptyTrash() {
+        return pasteRepository.deleteByDeletedAtIsNotNull();
+    }
+
+    @Override
+    @Transactional
+    @Scheduled(cron = "${devvault.trash.purge-cron:0 15 3 * * *}")
+    public long purgeExpiredTrash() {
+        long removed = pasteRepository.deleteByDeletedAtBefore(LocalDateTime.now().minusDays(trashRetentionDays));
+        if (removed > 0) {
+            log.info("Purged {} trashed note(s) older than {} days", removed, trashRetentionDays);
         }
-        pasteRepository.deleteById(id);
+        return removed;
     }
 
     private PasteResponse toResponse(Paste paste) {
@@ -96,7 +153,8 @@ public class PasteServiceImpl implements PasteService {
                 paste.getIsPinned() != null ? paste.getIsPinned() : false,
                 paste.getFolder() != null ? paste.getFolder() : "General",
                 paste.getCreatedAt(),
-                paste.getUpdatedAt()
+                paste.getUpdatedAt(),
+                paste.getDeletedAt()
         );
     }
 }

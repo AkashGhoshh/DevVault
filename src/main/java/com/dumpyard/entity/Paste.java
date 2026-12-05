@@ -22,6 +22,9 @@ public class Paste {
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 
+    /** Set when the note is in the trash; null for live notes. */
+    private LocalDateTime deletedAt;
+
     public Long getId() {
         return id;
     }
@@ -84,5 +87,13 @@ public class Paste {
 
     public void setUpdatedAt(LocalDateTime updatedAt) {
         this.updatedAt = updatedAt;
+    }
+
+    public LocalDateTime getDeletedAt() {
+        return deletedAt;
+    }
+
+    public void setDeletedAt(LocalDateTime deletedAt) {
+        this.deletedAt = deletedAt;
     }
 }

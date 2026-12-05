@@ -21,6 +21,7 @@ import java.util.List;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -98,5 +99,91 @@ class PasteControllerTest {
 
         mockMvc.perform(delete("/api/pastes/1"))
                 .andExpect(status().isNoContent());
+    }
+
+    @Test
+    void testGetTrash() throws Exception {
+        PasteResponse trashed = new PasteResponse(7L, "Gone", "x", "", false, "General",
+                LocalDateTime.now(), LocalDateTime.now(), LocalDateTime.now());
+        when(pasteService.getTrash()).thenReturn(java.util.List.of(trashed));
+
+        mockMvc.perform(get("/api/pastes/trash"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(7))
+                .andExpect(jsonPath("$[0].deletedAt").exists());
+    }
+
+    @Test
+    void testRestorePaste() throws Exception {
+        when(pasteService.restorePaste(7L)).thenReturn(
+                new PasteResponse(7L, "Back", "x", LocalDateTime.now(), LocalDateTime.now()));
+
+        mockMvc.perform(post("/api/pastes/7/restore"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.title").value("Back"));
+    }
+
+    @Test
+    void testRestorePaste_NotInTrash_Returns404() throws Exception {
+        when(pasteService.restorePaste(8L)).thenThrow(new PasteNotFoundException("nope"));
+
+        mockMvc.perform(post("/api/pastes/8/restore"))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void testDeletePermanently_And_EmptyTrash() throws Exception {
+        mockMvc.perform(delete("/api/pastes/7/permanent")).andExpect(status().isNoContent());
+        mockMvc.perform(delete("/api/pastes/trash")).andExpect(status().isNoContent());
+        verify(pasteService).deletePastePermanently(7L);
+        verify(pasteService).emptyTrash();
+    }
+
+    @Test
+    void testMalformedJson_Returns400() throws Exception {
+        mockMvc.perform(post("/api/pastes")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{not-json"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400));
+    }
+
+    @Test
+    void testNonNumericId_Returns400() throws Exception {
+        mockMvc.perform(get("/api/pastes/abc"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400));
+    }
+
+    @Test
+    void testUnsupportedMethod_Returns405() throws Exception {
+        mockMvc.perform(patch("/api/pastes/1"))
+                .andExpect(status().isMethodNotAllowed());
+    }
+
+    @Test
+    void testUnsupportedMediaType_Returns415() throws Exception {
+        mockMvc.perform(post("/api/pastes")
+                .contentType(MediaType.TEXT_PLAIN)
+                .content("hello"))
+                .andExpect(status().isUnsupportedMediaType());
+    }
+
+    @Test
+    void testOversizedTitle_Returns400() throws Exception {
+        String longTitle = "t".repeat(300);
+        mockMvc.perform(post("/api/pastes")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(new CreatePasteRequest(longTitle, "Content"))))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void testOversizedFolderOnUpdate_Returns400() throws Exception {
+        UpdatePasteRequest req = new UpdatePasteRequest("T", "C", "", false, "f".repeat(300));
+        mockMvc.perform(put("/api/pastes/1")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(req)))
+                .andExpect(status().isBadRequest());
     }
 }

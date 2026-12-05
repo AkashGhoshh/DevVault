@@ -12,4 +12,9 @@ public interface PasteService {
     List<PasteResponse> getAllPastes();
     PasteResponse updatePaste(Long id, UpdatePasteRequest request);
     void deletePaste(Long id);
+    List<PasteResponse> getTrash();
+    PasteResponse restorePaste(Long id);
+    void deletePastePermanently(Long id);
+    long emptyTrash();
+    long purgeExpiredTrash();
 }

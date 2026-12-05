@@ -48,4 +48,26 @@ public class PasteController {
         pasteService.deletePaste(id);
         return ResponseEntity.noContent().build();
     }
+
+    @GetMapping("/trash")
+    public ResponseEntity<List<PasteResponse>> getTrash() {
+        return ResponseEntity.ok(pasteService.getTrash());
+    }
+
+    @DeleteMapping("/trash")
+    public ResponseEntity<Void> emptyTrash() {
+        pasteService.emptyTrash();
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/{id}/restore")
+    public ResponseEntity<PasteResponse> restorePaste(@PathVariable Long id) {
+        return ResponseEntity.ok(pasteService.restorePaste(id));
+    }
+
+    @DeleteMapping("/{id}/permanent")
+    public ResponseEntity<Void> deletePastePermanently(@PathVariable Long id) {
+        pasteService.deletePastePermanently(id);
+        return ResponseEntity.noContent().build();
+    }
 }

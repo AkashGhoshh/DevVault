@@ -27,13 +27,13 @@ class PasteServiceTest {
     @Mock
     private PasteRepository pasteRepository;
 
-    @InjectMocks
     private PasteServiceImpl pasteService;
 
     private Paste paste;
 
     @BeforeEach
     void setUp() {
+        pasteService = new PasteServiceImpl(pasteRepository, 30);
         paste = new Paste();
         paste.setId(1L);
         paste.setTitle("Sample Note");
@@ -78,7 +78,7 @@ class PasteServiceTest {
 
     @Test
     void testGetAllPastes() {
-        when(pasteRepository.findAll()).thenReturn(List.of(paste));
+        when(pasteRepository.findByDeletedAtIsNull()).thenReturn(List.of(paste));
 
         List<PasteResponse> all = pasteService.getAllPastes();
 
@@ -98,19 +98,91 @@ class PasteServiceTest {
     }
 
     @Test
-    void testDeletePaste_Success() {
-        when(pasteRepository.existsById(1L)).thenReturn(true);
+    void testDeletePaste_MovesToTrash() {
+        when(pasteRepository.findById(1L)).thenReturn(Optional.of(paste));
 
         pasteService.deletePaste(1L);
 
-        verify(pasteRepository, times(1)).deleteById(1L);
+        assertNotNull(paste.getDeletedAt());
+        verify(pasteRepository).save(paste);
+        verify(pasteRepository, never()).deleteById(any());
     }
 
     @Test
     void testDeletePaste_NotFound() {
-        when(pasteRepository.existsById(999L)).thenReturn(false);
+        when(pasteRepository.findById(999L)).thenReturn(Optional.empty());
 
         assertThrows(PasteNotFoundException.class, () -> pasteService.deletePaste(999L));
+    }
+
+    @Test
+    void testDeletePaste_AlreadyTrashedIsNotFound() {
+        paste.setDeletedAt(LocalDateTime.now());
+        when(pasteRepository.findById(1L)).thenReturn(Optional.of(paste));
+
+        assertThrows(PasteNotFoundException.class, () -> pasteService.deletePaste(1L));
+    }
+
+    @Test
+    void testTrashedPasteIsHiddenFromGetAndUpdate() {
+        paste.setDeletedAt(LocalDateTime.now());
+        when(pasteRepository.findById(1L)).thenReturn(Optional.of(paste));
+
+        assertThrows(PasteNotFoundException.class, () -> pasteService.getPaste(1L));
+        assertThrows(PasteNotFoundException.class,
+                () -> pasteService.updatePaste(1L, new UpdatePasteRequest("T", "C")));
+    }
+
+    @Test
+    void testRestorePaste_ClearsDeletedAt() {
+        paste.setDeletedAt(LocalDateTime.now());
+        when(pasteRepository.findById(1L)).thenReturn(Optional.of(paste));
+        when(pasteRepository.save(any(Paste.class))).thenReturn(paste);
+
+        PasteResponse restored = pasteService.restorePaste(1L);
+
+        assertNull(restored.deletedAt());
+        assertNull(paste.getDeletedAt());
+    }
+
+    @Test
+    void testRestorePaste_LiveNoteIsNotFound() {
+        when(pasteRepository.findById(1L)).thenReturn(Optional.of(paste));
+
+        assertThrows(PasteNotFoundException.class, () -> pasteService.restorePaste(1L));
+    }
+
+    @Test
+    void testDeletePastePermanently_OnlyWorksOnTrashedNotes() {
+        when(pasteRepository.findById(1L)).thenReturn(Optional.of(paste));
+        assertThrows(PasteNotFoundException.class, () -> pasteService.deletePastePermanently(1L));
+        verify(pasteRepository, never()).delete(any());
+
+        paste.setDeletedAt(LocalDateTime.now());
+        pasteService.deletePastePermanently(1L);
+        verify(pasteRepository).delete(paste);
+    }
+
+    @Test
+    void testGetTrash_ReturnsTrashedNotesWithTimestamp() {
+        paste.setDeletedAt(LocalDateTime.now());
+        when(pasteRepository.findByDeletedAtIsNotNullOrderByDeletedAtDesc()).thenReturn(List.of(paste));
+
+        List<PasteResponse> trash = pasteService.getTrash();
+
+        assertEquals(1, trash.size());
+        assertNotNull(trash.get(0).deletedAt());
+    }
+
+    @Test
+    void testPurgeExpiredTrash_UsesRetentionCutoff() {
+        when(pasteRepository.deleteByDeletedAtBefore(any(LocalDateTime.class))).thenReturn(2L);
+        LocalDateTime before = LocalDateTime.now().minusDays(30).minusSeconds(1);
+
+        long removed = pasteService.purgeExpiredTrash();
+
+        assertEquals(2L, removed);
+        verify(pasteRepository).deleteByDeletedAtBefore(argThat(c -> c.isAfter(before) && c.isBefore(LocalDateTime.now().minusDays(29))));
     }
 
     @Test
