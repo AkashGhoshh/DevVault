@@ -42,8 +42,14 @@ class StorageManager {
                             resolve(notes);
                         } else {
                             // Check legacy localStorage or sessionStorage for migration
-                            const legacy = localStorage.getItem(LEGACY_STORAGE_KEY) || sessionStorage.getItem(LEGACY_STORAGE_KEY);
-                            resolve(legacy ? JSON.parse(legacy) : []);
+                            try {
+                                const legacy = localStorage.getItem(LEGACY_STORAGE_KEY) || sessionStorage.getItem(LEGACY_STORAGE_KEY);
+                                const parsed = legacy ? JSON.parse(legacy) : [];
+                                resolve(Array.isArray(parsed) ? parsed : []);
+                            } catch (parseErr) {
+                                console.warn('[StorageManager] Ignoring corrupt legacy notes:', parseErr);
+                                resolve([]);
+                            }
                         }
                     };
                     req.onerror = () => resolve([]);
@@ -52,10 +58,14 @@ class StorageManager {
 
             // Fallback to sessionStorage (session-scoped)
             const sessionData = sessionStorage.getItem(LEGACY_STORAGE_KEY);
-            if (sessionData) return JSON.parse(sessionData);
+            if (sessionData) {
+                const parsed = JSON.parse(sessionData);
+                return Array.isArray(parsed) ? parsed : [];
+            }
 
             const localData = localStorage.getItem(LEGACY_STORAGE_KEY);
-            return localData ? JSON.parse(localData) : [];
+            const parsedLocal = localData ? JSON.parse(localData) : [];
+            return Array.isArray(parsedLocal) ? parsedLocal : [];
         } catch (e) {
             console.error('[StorageManager] Failed to load notes:', e);
             return [];
@@ -72,13 +82,14 @@ class StorageManager {
                     const store = tx.objectStore(EPHEMERAL_STORE_NAME);
                     store.put(noteObj);
                     tx.oncomplete = () => resolve();
-                    tx.onerror = () => resolve();
+                    tx.onerror = () => { console.warn('[StorageManager] Save failed:', tx.error); resolve(); };
+                    tx.onabort = () => { console.warn('[StorageManager] Save aborted:', tx.error); resolve(); };
                 });
             }
 
             // Fallback to sessionStorage
             const notes = await this.loadNotes();
-            const index = notes.findIndex(n => n.id === noteObj.id);
+            const index = notes.findIndex(n => String(n.id) === String(noteObj.id));
             if (index > -1) notes[index] = noteObj;
             else notes.push(noteObj);
             sessionStorage.setItem(LEGACY_STORAGE_KEY, JSON.stringify(notes));
@@ -102,7 +113,7 @@ class StorageManager {
             }
 
             let notes = await this.loadNotes();
-            notes = notes.filter(n => n.id !== id);
+            notes = notes.filter(n => String(n.id) !== String(id));
             sessionStorage.setItem(LEGACY_STORAGE_KEY, JSON.stringify(notes));
         } catch (e) {
             console.error('[StorageManager] Failed to delete note:', e);

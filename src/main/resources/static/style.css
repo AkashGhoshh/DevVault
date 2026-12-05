@@ -34,8 +34,8 @@
     --preview-font-size: 15px;
     --text-primary: #0f172a;       /* 16.2:1 contrast against canvas */
     --text-secondary: #475569;     /* 7.2:1 contrast against canvas */
-    --text-muted: #64748b;         /* 4.6:1 contrast */
-    --text-placeholder: #94a3b8;   /* Form placeholder */
+    --text-muted: #5a6a80;         /* 5.0:1 on the panel colour (AA) */
+    --text-placeholder: #64748b;   /* Form placeholder (4.7:1 on white) */
 
     /* Semantic Status Indicators */
     --status-success: #059669;
@@ -89,8 +89,8 @@ html.dark {
     /* Typography & Hierarchy (WCAG AA Compliant) */
     --text-primary: #f8fafc;       /* 15.8:1 contrast against canvas */
     --text-secondary: #94a3b8;     /* 6.9:1 contrast against canvas */
-    --text-muted: #64748b;         /* 4.1:1 contrast */
-    --text-placeholder: #52525b;
+    --text-muted: #8393a8;         /* 6.0:1 on the panel colour (AA) */
+    --text-placeholder: #76849a;   /* 4.7:1 on the editor colour */
 
     /* Semantic Status Indicators */
     --status-success: #34d399;
@@ -2134,3 +2134,89 @@ html.dark .export-menu-item:not([data-action="exit-app"]):hover {
     }
 }
 
+
+/* ===== Stage A: calmer chrome ===== */
+.mode-btn {
+    width: 1.75rem; height: 1.5rem; border-radius: 0.3rem;
+    display: flex; align-items: center; justify-content: center;
+    color: var(--text-muted, #71717a); cursor: pointer; transition: background-color .15s, color .15s;
+}
+.mode-btn:hover { color: var(--text-primary); }
+.mode-btn.hidden { display: none; }
+@media (min-width: 768px) { .mode-btn.md\:flex { display: flex; } }
+.mode-btn.is-active { background: rgba(127,127,127,.22); color: var(--text-primary); }
+.mode-btn:focus-visible, #moreMenu button:focus-visible { outline: 2px solid var(--accent, #6366f1); outline-offset: 1px; }
+
+/* sidebar rows: actions only on hover / keyboard focus (always on for the open note on touch screens) */
+.note-actions { opacity: 0; transition: opacity .12s; }
+.group:hover .note-actions, .note-actions:focus-within { opacity: 1; }
+.group:hover .note-time, .group:focus-within .note-time { display: none; }
+@media (hover: none) {
+    /* no hover on touch: every row shows its actions, with bigger hit areas */
+    .note-actions { opacity: 1; }
+    .note-time { display: none; }
+    .note-actions button { min-width: 28px; min-height: 28px; display: flex; align-items: center; justify-content: center; }
+}
+@media (pointer: coarse) {
+    .mode-btn { width: 2.25rem; height: 2rem; }
+    nav button { min-width: 36px; min-height: 36px; }
+}
+.note-row:focus-visible { outline: 2px solid var(--accent-light); outline-offset: 1px; border-radius: 6px; }
+
+/* the sync badge keeps its text on phones only when something is wrong */
+@media (max-width: 639px) {
+    #syncStatusBadge[data-state="synced"] > span:last-child { display: none; }
+    #syncStatusBadge[data-state="saving"] > span:last-child { display: none; }
+}
+
+/* ===== Stage B: writing surface ===== */
+/* centred ~72ch writing column; title + tags share the same column */
+#editor-container .cm-editor .cm-scroller .cm-content { max-width: 760px; margin-left: auto !important; margin-right: auto !important; }
+.doc-column { width: 100%; max-width: 760px; margin-left: auto; margin-right: auto; padding-left: 24px; padding-right: 24px; }
+/* line numbers / fold gutter are opt-in (Settings > Editor) */
+.cm-gutters { display: none !important; }
+body.show-line-numbers .cm-gutters { display: flex !important; }
+/* focus mode: only the writing column remains */
+body.focus-mode > nav,
+body.focus-mode #sidebar,
+body.focus-mode #sidebarBackdrop,
+body.focus-mode #statusBar,
+body.focus-mode #resizer { display: none !important; }
+
+/* ===== Stage C: phones & tablets ===== */
+/* real visible height (mobile browser bars) + notch / home-indicator safe areas */
+body.h-screen { height: 100vh; height: 100dvh; padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }
+#toastContainer { bottom: calc(1.5rem + env(safe-area-inset-bottom)) !important; }
+
+@media (pointer: coarse) {
+    #newNoteBtn, #editorFindTriggerBtn, #clearSearchBtn { min-width: 36px; min-height: 36px; }
+    #tagsToggleBtn { min-height: 36px; }
+    #tagChipsBar > * { min-height: 28px; display: inline-flex; align-items: center; }
+    #notesList [data-note-id] { min-height: 40px; }
+    #openTrashBtn, #folderStatusPill, #exportDropdownBtn, #syncFolderNowBtn { min-height: 40px; }
+    #moreMenu button { min-height: 40px; }
+    /* 16px stops iOS Safari zooming the page when a field gets focus */
+    #noteSearchInput, #noteTagsInput, #editorFindInput, #editorReplaceInput { font-size: 16px !important; }
+}
+
+/* floating way out of focus mode (touch screens have no Esc key) */
+#focusExitBtn { position: fixed; top: calc(0.75rem + env(safe-area-inset-top)); right: calc(0.75rem + env(safe-area-inset-right)); z-index: 40; opacity: .55; transition: opacity .15s; }
+#focusExitBtn:hover, #focusExitBtn:focus-visible { opacity: 1; }
+
+/* ===== Stage D: live formatting (rendered inline, symbols hidden off the caret line) ===== */
+.cm-editor .cm-line .cm-lf-bold { font-weight: 700; }
+.cm-editor .cm-line .cm-lf-italic { font-style: italic; }
+.cm-editor .cm-line .cm-lf-strike { text-decoration: line-through !important; opacity: .8; }
+.cm-editor .cm-line .cm-lf-mark { background: rgba(250, 204, 21, .35); border-radius: 3px; }
+.cm-editor .cm-line .cm-lf-code { font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: .92em; background: rgba(127, 127, 127, .18); border-radius: 4px; padding: 0 3px; }
+.cm-editor .cm-line .cm-lf-link { color: var(--accent-light); text-decoration: underline !important; text-underline-offset: 2px; }
+.cm-editor .cm-line.cm-lf-quote { border-left: 3px solid var(--accent-light); padding-left: 12px; color: var(--text-secondary); }
+.cm-editor .cm-line.cm-lf-h1 { font-size: 1.9em; font-weight: 700; line-height: 1.3; }
+.cm-editor .cm-line.cm-lf-h2 { font-size: 1.6em; font-weight: 700; line-height: 1.3; }
+.cm-editor .cm-line.cm-lf-h3 { font-size: 1.35em; font-weight: 700; line-height: 1.35; }
+.cm-editor .cm-line.cm-lf-h4 { font-size: 1.15em; font-weight: 700; }
+.cm-editor .cm-line.cm-lf-h5 { font-size: 1.05em; font-weight: 700; }
+.cm-editor .cm-line.cm-lf-h6 { font-size: 1em; font-weight: 700; opacity: .85; }
+
+/* gutter overlays the left edge instead of taking width, so title / tags / text stay on one column */
+body.show-line-numbers .cm-editor .cm-scroller > .cm-gutters { position: absolute !important; left: 0; top: 0; z-index: 1; }

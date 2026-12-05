@@ -5,6 +5,30 @@ let callbacks = {};
 let searchQuery = '';
 let selectedTag = '';
 const collapsedFolders = new Set();
+let tagsOpen = false;
+try { tagsOpen = localStorage.getItem('devvault_tags_open') === '1'; } catch (e) { /* storage unavailable */ }
+
+function applyTagsOpen() {
+    const bar = document.getElementById('tagChipsBar');
+    const btn = document.getElementById('tagsToggleBtn');
+    const icon = document.getElementById('tagsToggleIcon');
+    if (bar) bar.classList.toggle('hidden', !tagsOpen);
+    if (btn) btn.setAttribute('aria-expanded', String(tagsOpen));
+    if (icon) icon.classList.toggle('rotate-90', tagsOpen);
+}
+
+function timeAgo(ts) {
+    const t = Number(ts);
+    if (!isFinite(t) || t <= 0) return '';
+    const mins = Math.floor((Date.now() - t) / 60000);
+    if (mins < 1) return 'now';
+    if (mins < 60) return `${mins}m`;
+    const hrs = Math.floor(mins / 60);
+    if (hrs < 24) return `${hrs}h`;
+    const days = Math.floor(hrs / 24);
+    if (days < 7) return `${days}d`;
+    return new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+}
 
 export function initSidebar(cbs = {}) {
     callbacks = cbs;
@@ -18,12 +42,13 @@ export function initSidebar(cbs = {}) {
         });
     }
 
-    // 1b. Quick Add Note Button next to 'Your Notes' header
-    const quickAddBtn = document.getElementById('quickAddNoteBtn');
-    if (quickAddBtn && callbacks.onNewNote) {
-        quickAddBtn.addEventListener('click', () => {
-            closeSidebarMobile();
-            callbacks.onNewNote('');
+    // 1b. Tags section toggle (collapsed by default)
+    const tagsToggle = document.getElementById('tagsToggleBtn');
+    if (tagsToggle) {
+        tagsToggle.addEventListener('click', () => {
+            tagsOpen = !tagsOpen;
+            try { localStorage.setItem('devvault_tags_open', tagsOpen ? '1' : '0'); } catch (e) { /* ignore */ }
+            applyTagsOpen();
         });
     }
 
@@ -76,6 +101,8 @@ export function initSidebar(cbs = {}) {
         if (!sidebar) return;
 
         if (isMobile) {
+            sidebar.style.width = '';
+            sidebar.style.borderRightWidth = '';
             sidebar.classList.remove('w-0', 'w-64');
             if (isSidebarOpen) {
                 sidebar.classList.remove('-translate-x-full');
@@ -103,10 +130,17 @@ export function initSidebar(cbs = {}) {
             if (isSidebarOpen) {
                 sidebar.classList.remove('w-0', '-translate-x-full');
                 sidebar.classList.add('w-64', 'translate-x-0');
+                // clear the collapse overrides so the stylesheet width applies again
+                sidebar.style.width = '';
+                sidebar.style.borderRightWidth = '';
                 sidebar.removeAttribute('inert');
             } else {
                 sidebar.classList.remove('w-64', 'translate-x-0');
                 sidebar.classList.add('w-0', '-translate-x-full');
+                // md:w-64 on the element outranks w-0, so collapse the width inline,
+                // otherwise an empty 256px strip is left behind and the editor never grows
+                sidebar.style.width = '0px';
+                sidebar.style.borderRightWidth = '0px';
                 sidebar.setAttribute('inert', '');
             }
         }
@@ -165,6 +199,7 @@ export function getSelectedTag() {
 
 export function setSelectedTag(tag) {
     selectedTag = tag || '';
+    if (selectedTag) tagsOpen = true; // a filter you can't see is confusing
 }
 
 function renderTagChips(notes, currentNoteId) {
@@ -184,23 +219,29 @@ function renderTagChips(notes, currentNoteId) {
     const tags = Array.from(tagSet).sort();
     chipsBar.innerHTML = '';
 
+    const section = document.getElementById('tagsSection');
+    const countEl = document.getElementById('tagsCount');
     if (tags.length === 0) {
+        if (section) section.classList.add('hidden');
         chipsBar.classList.add('hidden');
         return;
     }
-    chipsBar.classList.remove('hidden');
+    if (section) section.classList.remove('hidden');
+    if (countEl) countEl.textContent = selectedTag ? `· #${selectedTag}` : `· ${tags.length}`;
+    applyTagsOpen();
 
     // '#all' Chip
     const allChip = document.createElement('button');
     const isAllActive = selectedTag === '';
     allChip.className = `px-2 py-0.5 rounded-full font-mono text-[10px] shrink-0 cursor-pointer active:scale-95 transition-all ${
         isAllActive 
-            ? 'bg-indigo-600 text-white font-semibold shadow-sm shadow-indigo-600/30' 
+            ? 'bg-indigo-600 text-white font-semibold' 
             : 'bg-card border border-border-subtle text-content-secondary hover:text-content-primary hover:bg-black/5 dark:hover:bg-white/10 hover:border-border-strong'
     }`;
     allChip.textContent = '#all';
     allChip.onclick = () => {
         selectedTag = '';
+        tagsOpen = true;
         renderSidebar(notes, currentNoteId, searchQuery);
     };
     chipsBar.appendChild(allChip);
@@ -211,7 +252,7 @@ function renderTagChips(notes, currentNoteId) {
         const chip = document.createElement('div');
         chip.className = `group/chip flex items-center gap-1.5 px-2 py-0.5 rounded-full font-mono text-[10px] shrink-0 transition-all cursor-pointer ${
             isTagActive 
-                ? 'bg-indigo-600 text-white font-semibold shadow-sm shadow-indigo-600/30' 
+                ? 'bg-indigo-600 text-white font-semibold' 
                 : 'bg-card border border-border-subtle text-content-secondary hover:text-content-primary hover:bg-black/5 dark:hover:bg-white/10 hover:border-border-strong'
         }`;
 
@@ -219,6 +260,7 @@ function renderTagChips(notes, currentNoteId) {
         labelSpan.textContent = `#${tag}`;
         labelSpan.onclick = () => {
             selectedTag = (selectedTag === tag) ? '' : tag;
+            tagsOpen = true;
             renderSidebar(notes, currentNoteId, searchQuery);
         };
         chip.appendChild(labelSpan);
@@ -271,11 +313,7 @@ function createNoteItemElement(note, currentNoteId, isPinnedSection = false) {
     leftDiv.className = 'flex items-center gap-2 overflow-hidden flex-1 min-w-0';
 
     const icon = document.createElement('i');
-    if (isPinned) {
-        icon.className = 'fa-solid fa-thumbtack text-[10px] text-amber-400 shrink-0';
-    } else {
-        icon.className = 'fa-regular fa-file-lines text-[10px] text-content-muted shrink-0';
-    }
+    icon.className = isPinned ? 'fa-solid fa-thumbtack text-[10px] text-amber-400 shrink-0' : '';
 
     const titleContainer = document.createElement('div');
     titleContainer.className = 'flex flex-col truncate min-w-0';
@@ -285,27 +323,7 @@ function createNoteItemElement(note, currentNoteId, isPinnedSection = false) {
     titleSpan.textContent = note.title || 'Untitled Note';
     titleContainer.appendChild(titleSpan);
 
-    // Tags subtext
-    const noteTags = parseNoteTags(note.tags);
-    if (noteTags.length > 0) {
-        const tagsContainer = document.createElement('div');
-        tagsContainer.className = 'flex items-center gap-1 mt-0.5 overflow-hidden';
-        noteTags.slice(0, 2).forEach(t => {
-            const tagBadge = document.createElement('span');
-            tagBadge.className = 'text-[9px] font-mono px-1 py-0 rounded bg-[var(--code-inline-bg)] text-[var(--code-inline-text)] border border-[var(--code-inline-border)] shrink-0';
-            tagBadge.textContent = `#${t}`;
-            tagsContainer.appendChild(tagBadge);
-        });
-        if (noteTags.length > 2) {
-            const moreBadge = document.createElement('span');
-            moreBadge.className = 'text-[8px] text-content-muted font-mono';
-            moreBadge.textContent = `+${noteTags.length - 2}`;
-            tagsContainer.appendChild(moreBadge);
-        }
-        titleContainer.appendChild(tagsContainer);
-    }
-
-    leftDiv.appendChild(icon);
+    if (isPinned) leftDiv.appendChild(icon);
     leftDiv.appendChild(titleContainer);
 
     // Drag and Drop support
@@ -323,19 +341,36 @@ function createNoteItemElement(note, currentNoteId, isPinnedSection = false) {
         document.querySelectorAll('.drop-target-active').forEach(el => el.classList.remove('drop-target-active'));
     });
 
-    item.onclick = () => {
+    const openThisNote = () => {
         closeSidebarMobile();
         callbacks.onSwitchNote && callbacks.onSwitchNote(note.id);
     };
+    item.onclick = openThisNote;
+    // Keyboard: the title area is the focusable control (the action buttons stay separate buttons);
+    // Enter / Space opens the note
+    leftDiv.classList.add('note-row');
+    leftDiv.tabIndex = 0;
+    leftDiv.setAttribute('role', 'button');
+    leftDiv.setAttribute('aria-label', `Open ${note.title || 'Untitled Note'}`);
+    if (isActive) leftDiv.setAttribute('aria-current', 'true');
+    leftDiv.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openThisNote(); }
+    });
 
     // Action buttons on right
     const actionsDiv = document.createElement('div');
-    actionsDiv.className = `flex items-center gap-1 ${isActive ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'} transition-opacity shrink-0 ml-1`;
+    actionsDiv.className = 'note-actions flex items-center gap-0.5 shrink-0 ml-1';
+
+    // Last-edited time: fades out while the row actions are showing
+    const timeEl = document.createElement('span');
+    timeEl.className = 'note-time text-[10px] text-content-muted font-mono shrink-0 ml-2';
+    timeEl.textContent = timeAgo(note.updatedAt);
 
     // Pin Toggle Button
     const pinBtn = document.createElement('button');
     pinBtn.className = `p-1 rounded hover:bg-black/5 dark:hover:bg-white/10 active:scale-90 transition-all cursor-pointer ${isPinned ? 'text-amber-400 hover:text-amber-300' : 'text-content-muted hover:text-amber-400'}`;
     pinBtn.title = isPinned ? 'Unpin note' : 'Pin note to top';
+    pinBtn.setAttribute('aria-label', `${isPinned ? 'Unpin' : 'Pin'} ${note.title || 'Untitled Note'}`);
     pinBtn.innerHTML = '<i class="fa-solid fa-thumbtack text-[10px]"></i>';
     pinBtn.onclick = (e) => {
         e.stopPropagation();
@@ -346,6 +381,7 @@ function createNoteItemElement(note, currentNoteId, isPinnedSection = false) {
     const editBtn = document.createElement('button');
     editBtn.className = 'p-1 rounded text-content-muted hover:text-accent-light hover:bg-black/5 dark:hover:bg-white/10 active:scale-90 transition-all cursor-pointer';
     editBtn.title = 'Rename';
+    editBtn.setAttribute('aria-label', `Rename ${note.title || 'Untitled Note'}`);
     editBtn.innerHTML = '<i class="fa-solid fa-pen text-[9px]"></i>';
     editBtn.onclick = (e) => {
         e.stopPropagation();
@@ -356,6 +392,7 @@ function createNoteItemElement(note, currentNoteId, isPinnedSection = false) {
     const delBtn = document.createElement('button');
     delBtn.className = 'p-1 rounded text-content-muted hover:text-rose-400 hover:bg-rose-500/10 active:scale-90 transition-all cursor-pointer';
     delBtn.title = 'Delete';
+    delBtn.setAttribute('aria-label', `Delete ${note.title || 'Untitled Note'}`);
     delBtn.innerHTML = '<i class="fa-solid fa-trash text-[9px]"></i>';
     delBtn.onclick = (e) => {
         e.stopPropagation();
@@ -367,6 +404,7 @@ function createNoteItemElement(note, currentNoteId, isPinnedSection = false) {
     actionsDiv.appendChild(delBtn);
 
     item.appendChild(leftDiv);
+    if (timeEl.textContent) item.appendChild(timeEl);
     item.appendChild(actionsDiv);
     itemContainer.appendChild(item);
 
@@ -424,8 +462,8 @@ export function renderSidebar(notes = [], currentNoteId = null, query = searchQu
         pinnedSection.className = 'mb-2';
 
         const pinnedHeader = document.createElement('div');
-        pinnedHeader.className = 'px-2 pt-1 pb-1 text-[10px] font-bold text-amber-400 uppercase tracking-wider flex items-center gap-1.5 select-none';
-        pinnedHeader.innerHTML = '<i class="fa-solid fa-thumbtack text-[9px]"></i><span>Pinned Favorites</span>';
+        pinnedHeader.className = 'px-2 pt-1 pb-1 text-[11px] font-medium text-content-muted flex items-center gap-1.5 select-none';
+        pinnedHeader.innerHTML = '<span>Pinned</span>';
         pinnedSection.appendChild(pinnedHeader);
 
         pinnedNotes.forEach(note => {
@@ -434,16 +472,12 @@ export function renderSidebar(notes = [], currentNoteId = null, query = searchQu
 
         listEl.appendChild(pinnedSection);
 
-        // Separator between pinned and folders
-        const separator = document.createElement('div');
-        separator.className = 'my-2 border-t border-border-subtle';
-        listEl.appendChild(separator);
     }
 
     // 1. Separate Root/Vault Notes from Subfolder Notes
     const rootNotes = filtered.filter(n => {
         const f = (n.folder || '').trim().toLowerCase();
-        return !f || f === 'standalone' || f === 'general';
+        return (!f || f === 'standalone' || f === 'general') && !n.isPinned;
     });
     rootNotes.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
 
@@ -481,12 +515,9 @@ export function renderSidebar(notes = [], currentNoteId = null, query = searchQu
         foldersSection.className = 'mb-2';
 
         const foldersHeader = document.createElement('div');
-        foldersHeader.className = 'px-2 pt-1 pb-1 text-[10px] font-bold text-content-muted uppercase tracking-wider flex items-center justify-between select-none';
+        foldersHeader.className = 'px-2 pt-1 pb-1 text-[11px] font-medium text-content-muted flex items-center justify-between select-none';
         foldersHeader.innerHTML = `
-            <span class="flex items-center gap-1.5">
-                <i class="fa-regular fa-folder text-[9px] text-accent-light"></i>
-                <span>Folders</span>
-            </span>
+            <span>Folders</span>
             <button class="add-folder-quick-btn p-1 hover:text-accent-light hover:bg-black/5 dark:hover:bg-white/10 rounded active:scale-90 transition-all text-content-muted text-[10px] cursor-pointer" title="Create New Folder">
                 <i class="fa-solid fa-folder-plus"></i>
             </button>
@@ -644,14 +675,13 @@ export function renderSidebar(notes = [], currentNoteId = null, query = searchQu
         rootContainer.className = 'flex flex-col gap-0.5';
 
         // If subfolders also exist, show a clean divider/header for root files
-        if (folderMap.size > 0) {
+        if (folderMap.size > 0 || pinnedNotes.length > 0) {
             const filesDivider = document.createElement('div');
-            filesDivider.className = 'px-2 pt-2 pb-1 text-[10px] font-bold text-content-muted uppercase tracking-wider flex items-center justify-between select-none border-t border-border-subtle mt-1';
+            filesDivider.className = 'px-2 pt-2 pb-1 text-[11px] font-medium text-content-muted flex items-center justify-between select-none';
             filesDivider.innerHTML = `
                 <span class="flex items-center gap-1.5">
-                    <i class="fa-regular fa-file-lines text-[9px] text-content-muted"></i>
                     <span>Notes</span>
-                    <span class="text-[9px] font-mono text-content-muted px-1.5 py-0.2 rounded-full bg-card border border-border-subtle font-normal ml-0.5">${rootNotes.length}</span>
+                    <span class="text-[10px] font-mono opacity-70">${rootNotes.length}</span>
                 </span>
                 <button class="add-note-quick-btn p-1 hover:text-accent-light hover:bg-black/5 dark:hover:bg-white/10 rounded active:scale-90 transition-all text-content-muted text-[10px] cursor-pointer" title="Create New Note">
                     <i class="fa-solid fa-plus"></i>
@@ -679,7 +709,7 @@ export function renderSidebar(notes = [], currentNoteId = null, query = searchQu
         emptyEl.innerHTML = `
             <i class="fa-regular fa-folder-open mb-2 block text-base opacity-40"></i>
             <span>No notes in this folder</span>
-            <div class="mt-2 text-[11px] text-accent-light">Click "+ New Note" above to create one</div>
+            <div class="mt-2 text-[11px] text-accent-light">Press + above (or Alt+N) to create one</div>
         `;
         listEl.appendChild(emptyEl);
     }

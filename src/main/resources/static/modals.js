@@ -445,6 +445,11 @@ export function openSettingsModal(initialTab = 'appearance') {
     const syncCheckbox = document.getElementById('settingsSyncPreviewTypography');
     if (syncCheckbox) syncCheckbox.checked = savedSyncPreview;
 
+    const lineNumbersCheckbox = document.getElementById('settingsLineNumbers');
+    if (lineNumbersCheckbox) lineNumbersCheckbox.checked = typeof window.getLineNumbers === 'function' && window.getLineNumbers();
+    const liveFormatCheckbox = document.getElementById('settingsLiveFormat');
+    if (liveFormatCheckbox) liveFormatCheckbox.checked = typeof window.getLiveFormat === 'function' && window.getLiveFormat();
+
     document.querySelectorAll('.settings-font-chip').forEach(b => {
         if (b.dataset.size === String(savedFontSize)) {
             b.classList.add('border-indigo-500/50', 'bg-indigo-500/10', 'text-accent-light', 'font-bold');
@@ -548,6 +553,20 @@ export function initSettingsModal() {
     const sizeDecBtn = document.getElementById('settingsFontSizeDec');
     const sizeIncBtn = document.getElementById('settingsFontSizeInc');
     const syncCheck = document.getElementById('settingsSyncPreviewTypography');
+
+    const lineNumbersCheck = document.getElementById('settingsLineNumbers');
+    if (lineNumbersCheck) {
+        lineNumbersCheck.onchange = () => {
+            if (typeof window.setLineNumbers === 'function') window.setLineNumbers(lineNumbersCheck.checked);
+        };
+    }
+
+    const liveFormatCheck = document.getElementById('settingsLiveFormat');
+    if (liveFormatCheck) {
+        liveFormatCheck.onchange = () => {
+            if (typeof window.setLiveFormat === 'function') window.setLiveFormat(liveFormatCheck.checked);
+        };
+    }
 
     const triggerTypographyUpdate = (newSize) => {
         const fam = fontSelect ? fontSelect.value : "'JetBrains Mono', 'Fira Code', monospace";

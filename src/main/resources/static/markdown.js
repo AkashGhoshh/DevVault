@@ -670,8 +670,11 @@ md.renderer.rules.fence = function (tokens, idx, options, env, slf) {
 };
 
 // Render full preview pipeline
+let previewRenderSeq = 0;
+
 export async function renderPreview(rawContent, previewContainer) {
     if (!previewContainer) return;
+    const renderSeq = ++previewRenderSeq;
 
     const processed = preprocessText(rawContent);
     const rawHtml = md.render(processed);
@@ -681,13 +684,13 @@ export async function renderPreview(rawContent, previewContainer) {
             USE_PROFILES: { html: true, svg: true, mathMl: true },
             ADD_TAGS: [
                 'table', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td', 'caption', 'colgroup', 'col',
-                'iframe', 'use', 'input', 'math', 'semantics', 'annotation',
+                'use', 'input', 'math', 'semantics', 'annotation',
                 'mrow', 'mo', 'mi', 'mn', 'msup', 'msub', 'mfrac', 'sqrt',
                 'svg', 'path', 'line', 'rect', 'circle', 'img', 'a'
             ],
             ADD_ATTR: [
                 'id', 'target', 'data-raw-id', 'data-prev-id', 'data-mode', 'data-code', 'data-math',
-                'data-task-index', 'data-html', 'data-html-source', 'data-source-line', 'sandbox', 'srcdoc', 'loading',
+                'data-task-index', 'data-html', 'data-html-source', 'data-source-line', 'loading',
                 'checked', 'type', 'class', 'style', 'aria-hidden',
                 'viewBox', 'preserveAspectRatio', 'd', 'xmlns', 'encoding',
                 'src', 'alt', 'title', 'href', 'rel', 'width', 'height',
@@ -855,6 +858,9 @@ export async function renderPreview(rawContent, previewContainer) {
     });
 
     // Render Mermaid Diagrams on-demand (only if .mermaid blocks exist in DOM)
+    // A newer render superseded this one: its DOM replaced ours, so don't post-process stale nodes
+    if (renderSeq !== previewRenderSeq) return;
+
     if (previewContainer.querySelector('.mermaid')) {
         try {
             if (!window.mermaid) {
@@ -864,7 +870,7 @@ export async function renderPreview(rawContent, previewContainer) {
                 window.mermaid.initialize({
                     startOnLoad: false,
                     theme: isDark ? 'dark' : 'default',
-                    securityLevel: 'loose'
+                    securityLevel: 'strict'
                 });
             }
             await window.mermaid.run({

@@ -8,7 +8,8 @@ let oneDarkTheme = null;
 // =====================================================
 // Antigravity & Notion Slash Commands Catalog (/...)
 // =====================================================
-import { SLASH_COMMANDS } from './slashCommands.js?v=4.20';
+import { SLASH_COMMANDS } from './slashCommands.js?v=4.21';
+import { showToast } from './toast.js?v=4.21';
 
 // Popover State
 let isSlashMenuOpen = false;
@@ -299,7 +300,17 @@ function executeSlashCommand(item) {
     }
 }
 
+// Single-entry memo: the update listener asks about the same (doc, pos) twice per keystroke
+let codeOrMathMemo = { doc: null, pos: -1, value: false };
+
 function isInsideCodeOrMath(doc, pos) {
+    if (codeOrMathMemo.doc === doc && codeOrMathMemo.pos === pos) return codeOrMathMemo.value;
+    const value = computeInsideCodeOrMath(doc, pos);
+    codeOrMathMemo = { doc, pos, value };
+    return value;
+}
+
+function computeInsideCodeOrMath(doc, pos) {
     const line = doc.lineAt(pos);
     const textBeforeOnLine = line.text.slice(0, pos - line.from);
 
@@ -311,17 +322,19 @@ function isInsideCodeOrMath(doc, pos) {
     const currentTrimmed = line.text.trim();
     if (/^(?:`{3,}|~{3,})/.test(currentTrimmed)) return true;
 
-    // 3. Scan from line 1 to accurately track code fences with zero parity inversion
-    let inFence = false;
-    let fenceChar = '';
-    let fenceLen = 0;
-
-    for (let i = 1; i < line.number; i++) {
-        const text = doc.line(i).text.trim();
-        const fenceMatch = text.match(/^(`{3,}|~{3,})/);
-        if (fenceMatch) {
-            const char = fenceMatch[1][0];
-            const len = fenceMatch[1].length;
+    // 3. Track code fences above the cursor with the same open/close rules as before.
+    //    A single native regex pass over the text before this line replaces a per-line
+    //    doc.line()/trim()/match() loop (this runs on every keystroke, so it must stay cheap).
+    const prefix = line.number > 1 ? doc.sliceString(0, line.from) : '';
+    if (prefix) {
+        let inFence = false;
+        let fenceChar = '';
+        let fenceLen = 0;
+        const fenceRe = /^[^\S\n]*(`{3,}|~{3,})/gm;
+        let m;
+        while ((m = fenceRe.exec(prefix)) !== null) {
+            const char = m[1][0];
+            const len = m[1].length;
             if (!inFence) {
                 inFence = true;
                 fenceChar = char;
@@ -332,18 +345,12 @@ function isInsideCodeOrMath(doc, pos) {
                 fenceLen = 0;
             }
         }
-    }
-    if (inFence) return true;
+        if (inFence) return true;
 
-    // 4. Check display math block ($$) from line 1
-    let inMath = false;
-    for (let i = 1; i < line.number; i++) {
-        const text = doc.line(i).text.trim();
-        if (text === '$$') {
-            inMath = !inMath;
-        }
+        // 4. Display math block ($$) parity above the cursor
+        const mathMatches = prefix.match(/^[^\S\n]*\$\$[^\S\n]*$/gm);
+        if (mathMatches && mathMatches.length % 2 === 1) return true;
     }
-    if (inMath) return true;
 
     return false;
 }
@@ -1104,7 +1111,16 @@ export function initFindReplace() {
     }
 
     findInput.addEventListener('input', executeFind);
+    // Ctrl/Cmd+H (replace) and Ctrl/Cmd+F also work while focus is inside the find bar
+    const onFindBarShortcut = (e) => {
+        if (!(e.ctrlKey || e.metaKey) || e.altKey) return false;
+        const k = e.key.toLowerCase();
+        if (k === 'h') { e.preventDefault(); openFindReplace(true); return true; }
+        if (k === 'f') { e.preventDefault(); openFindReplace(false); return true; }
+        return false;
+    };
     findInput.addEventListener('keydown', (e) => {
+        if (onFindBarShortcut(e)) return;
         if (e.key === 'Enter') {
             e.preventDefault();
             navigateFindMatch(e.shiftKey ? -1 : 1);
@@ -1115,6 +1131,7 @@ export function initFindReplace() {
 
     if (replaceInput) {
         replaceInput.addEventListener('keydown', (e) => {
+            if (onFindBarShortcut(e)) return;
             if (e.key === 'Enter') {
                 e.preventDefault();
                 replaceCurrentMatch();
@@ -1267,7 +1284,7 @@ export async function setupEditor(container, initialContent, onChange) {
 
     const [
         { EditorState, Compartment, Prec },
-        { EditorView, keymap },
+        { EditorView, keymap, ViewPlugin, Decoration },
         { defaultKeymap },
         { basicSetup },
         { markdown },
@@ -1276,6 +1293,8 @@ export async function setupEditor(container, initialContent, onChange) {
 
     themeCompartment = new Compartment();
     oneDarkTheme = oneDark;
+    liveCompartment = new Compartment();
+    liveExtension = createLiveFormatPlugin(ViewPlugin, Decoration);
 
     const isDark = document.documentElement.classList.contains('dark');
 
@@ -1295,6 +1314,17 @@ export async function setupEditor(container, initialContent, onChange) {
                 return true;
             }
         },
+        // Keys owned by app-level shortcuts (shortcuts.js): stop CodeMirror's own binding
+        // (comment toggle / select matches) from also running
+        { key: 'Mod-/', run: () => true },
+        { key: 'Mod-Shift-l', run: () => true },
+        // Ctrl+U / Ctrl+I are underline / italic here; CodeMirror's defaults (undo selection,
+        // select parent syntax) would change the selection before the formatter reads it
+        // CodeMirror also matches Mod-h / Mod-f when Shift is held, which would pop the find bar open
+        { key: 'Mod-Shift-h', run: () => true },
+        { key: 'Mod-Shift-f', run: () => true },
+        { key: 'Mod-u', run: () => true },
+        { key: 'Mod-i', run: () => true },
         {
             key: 'ArrowDown',
             run: () => {
@@ -1400,12 +1430,12 @@ export async function setupEditor(container, initialContent, onChange) {
     ];
 
     const updateListener = EditorView.updateListener.of((update) => {
-        if (update.docChanged && typeof onChange === 'function') {
+        if (update.docChanged && !isProgrammaticChange && typeof onChange === 'function') {
             onChange(update.state.doc.toString());
         }
 
         // MS Word Auto-Correct Ligatures & Symbols
-        if (update.docChanged) {
+        if (update.docChanged && !isProgrammaticChange) {
             checkAutoCorrect(update);
         }
 
@@ -1469,6 +1499,8 @@ export async function setupEditor(container, initialContent, onChange) {
             doc: initialContent || '',
             extensions: [
                 basicSetup,
+                EditorView.lineWrapping,
+                liveCompartment.of(getLiveFormat() ? liveExtension : []),
                 markdown(),
                 themeCompartment.of(isDark ? oneDarkTheme : []),
                 Prec.highest(keymap.of(slashKeymap)),
@@ -1477,8 +1509,9 @@ export async function setupEditor(container, initialContent, onChange) {
                     "&": { height: "100%", backgroundColor: "transparent" },
                     ".cm-scroller": { 
                         overflow: "auto",
-                        fontFamily: "'JetBrains Mono', 'Fira Code', monospace !important",
-                        fontSize: "14.5px",
+                        // Driven by Settings > Editor (applyEditorTypography sets these variables)
+                        fontFamily: "var(--editor-font-family, 'JetBrains Mono', 'Fira Code', monospace)",
+                        fontSize: "var(--editor-font-size, 14.5px)",
                         lineHeight: "1.7"
                     },
                     ".cm-content": {
@@ -1852,11 +1885,192 @@ export function updateEditorTheme(isDark) {
 }
 window.updateEditorTheme = updateEditorTheme;
 
+let isProgrammaticChange = false;
+
+// =====================================================
+// Live formatting (Obsidian-style): render bold/italic/headings/links/... and hide the Markdown
+// symbols on every line except the ones the caret / selection touches. The document is never
+// modified: this is purely decorations.
+// =====================================================
+const LIVE_MAX_CHARS = 200000;
+let liveCompartment = null;
+let liveExtension = null;
+let livePausedNotified = false;
+
+export function getLiveFormat() {
+    try { return localStorage.getItem('devvault_live_format') === '1'; } catch (e) { return false; }
+}
+
+export function setLiveFormat(on) {
+    const enabled = !!on;
+    document.body.classList.toggle('live-format', enabled);
+    try { localStorage.setItem('devvault_live_format', enabled ? '1' : '0'); } catch (e) { /* ignore */ }
+    if (editorView && liveCompartment && liveExtension) {
+        editorView.dispatch({ effects: liveCompartment.reconfigure(enabled ? liveExtension : []) });
+    }
+}
+window.getLiveFormat = getLiveFormat;
+window.setLiveFormat = setLiveFormat;
+if (document.body) document.body.classList.toggle('live-format', getLiveFormat());
+
+function computeFencedLines(doc) {
+    const fenced = new Set();
+    let open = null;
+    let n = 0;
+    for (const text of doc.iterLines()) {
+        n++;
+        const m = /^\s{0,3}(`{3,}|~{3,})/.exec(text);
+        if (m) {
+            const ch = m[1][0];
+            fenced.add(n);
+            if (open === null) open = ch;
+            else if (open === ch) open = null;
+        } else if (open !== null) {
+            fenced.add(n);
+        }
+    }
+    return fenced;
+}
+
+// Inline spans on one line: returns [{from,to,hide:[[a,b],...],cls}] (offsets relative to the line)
+function inlineSpans(text, base) {
+    const out = [];
+    const taken = []; // code spans: nothing else may touch them
+    const overlapsTaken = (a, b) => taken.some(([x, y]) => a < y && b > x);
+    const add = (re, open, close, cls, protect) => {
+        re.lastIndex = 0;
+        let m;
+        while ((m = re.exec(text))) {
+            const start = m.index + base;
+            const end = start + m[0].length;
+            if (overlapsTaken(start, end)) continue;
+            out.push({ hide: [[start, start + open], [end - close, end]], mark: [start + open, end - close, cls] });
+            if (protect) taken.push([start, end]);
+        }
+    };
+    add(/(?<!\\)`([^`\n]+)`/g, 1, 1, 'cm-lf-code', true);
+    // [text](url) — not images
+    {
+        const re = /(?<![!\\])\[([^\]\n]+)\]\(([^)\s]+)\)/g;
+        let m;
+        while ((m = re.exec(text))) {
+            const start = m.index + base;
+            const end = start + m[0].length;
+            if (overlapsTaken(start, end)) continue;
+            const textEnd = start + 1 + m[1].length;
+            out.push({ hide: [[start, start + 1], [textEnd, end]], mark: [start + 1, textEnd, 'cm-lf-link'] });
+        }
+    }
+    add(/(?<!\\)\*\*(?=\S)(.+?)(?<=\S)\*\*/g, 2, 2, 'cm-lf-bold');
+    add(/(?<![\\\w])__(?=\S)(.+?)(?<=\S)__(?!\w)/g, 2, 2, 'cm-lf-bold');
+    add(/(?<!\\)~~(?=\S)(.+?)(?<=\S)~~/g, 2, 2, 'cm-lf-strike');
+    add(/(?<!\\)==(?=\S)(.+?)(?<=\S)==/g, 2, 2, 'cm-lf-mark');
+    add(/(?<![*\\\w])\*(?=[^\s*])([^*\n]+?)(?<=[^\s*])\*(?!\*)/g, 1, 1, 'cm-lf-italic');
+    add(/(?<![_\\\w])_(?=[^\s_])([^_\n]+?)(?<=[^\s_])_(?![_\w])/g, 1, 1, 'cm-lf-italic');
+    return out;
+}
+
+function createLiveFormatPlugin(ViewPlugin, Decoration) {
+    const hideDeco = Decoration.replace({});
+    const marks = {};
+    const markDeco = (cls) => marks[cls] || (marks[cls] = Decoration.mark({ class: cls }));
+    const lineDecos = {};
+    const lineDeco = (cls) => lineDecos[cls] || (lineDecos[cls] = Decoration.line({ class: cls }));
+
+    function build(view, fenced) {
+        const { state } = view;
+        const doc = state.doc;
+        if (doc.length > LIVE_MAX_CHARS) {
+            if (!livePausedNotified) {
+                livePausedNotified = true;
+                showToast({ message: 'Live formatting is paused for very large notes.', type: 'info' });
+            }
+            return Decoration.none;
+        }
+        livePausedNotified = false;
+
+        const active = new Set();
+        for (const r of state.selection.ranges) {
+            const a = doc.lineAt(r.from).number;
+            const b = doc.lineAt(r.to).number;
+            for (let n = a; n <= b; n++) active.add(n);
+        }
+
+        const ranges = [];
+        let lastLine = 0;
+        for (const vr of view.visibleRanges) {
+            let pos = vr.from;
+            while (pos <= vr.to) {
+                const line = doc.lineAt(pos);
+                pos = line.to + 1;
+                if (line.number <= lastLine) continue;
+                lastLine = line.number;
+                if (active.has(line.number) || fenced.has(line.number)) continue;
+                const text = line.text;
+                if (!text || text.trimStart().startsWith('|')) continue; // tables stay raw
+
+                let skip = 0;
+                let m;
+                if ((m = /^(#{1,6})[ \t]+(?=\S)/.exec(text))) {
+                    skip = m[0].length;
+                    ranges.push(lineDeco(`cm-lf-h${m[1].length}`).range(line.from));
+                    ranges.push(hideDeco.range(line.from, line.from + skip));
+                } else if ((m = /^>[ \t]?/.exec(text)) && text.length > m[0].length) {
+                    skip = m[0].length;
+                    ranges.push(lineDeco('cm-lf-quote').range(line.from));
+                    ranges.push(hideDeco.range(line.from, line.from + skip));
+                }
+                const rest = text.slice(skip);
+                if (!rest) continue;
+                for (const s of inlineSpans(rest, line.from + skip)) {
+                    for (const [a, b] of s.hide) if (b > a) ranges.push(hideDeco.range(a, b));
+                    const [a, b, cls] = s.mark;
+                    if (b > a) ranges.push(markDeco(cls).range(a, b));
+                }
+            }
+        }
+        return Decoration.set(ranges, true);
+    }
+
+    return ViewPlugin.fromClass(class {
+        constructor(view) {
+            this.fenced = computeFencedLines(view.state.doc);
+            this.decorations = build(view, this.fenced);
+        }
+        update(u) {
+            if (u.docChanged) this.fenced = computeFencedLines(u.state.doc);
+            if (u.docChanged || u.viewportChanged || u.selectionSet) {
+                this.decorations = build(u.view, this.fenced);
+            }
+        }
+    }, { decorations: (v) => v.decorations });
+}
+
+// Line numbers / fold gutter are hidden by default; the setting is a body class (see style.css)
+export function getLineNumbers() {
+    try { return localStorage.getItem('devvault_line_numbers') === '1'; } catch (e) { return false; }
+}
+
+export function setLineNumbers(on) {
+    const enabled = !!on;
+    document.body.classList.toggle('show-line-numbers', enabled);
+    try { localStorage.setItem('devvault_line_numbers', enabled ? '1' : '0'); } catch (e) { /* ignore */ }
+    if (editorView) editorView.requestMeasure();
+}
+window.getLineNumbers = getLineNumbers;
+window.setLineNumbers = setLineNumbers;
+if (document.body) document.body.classList.toggle('show-line-numbers', getLineNumbers());
+
 export function setEditorContent(content) {
     if (!editorView) return;
-    editorView.dispatch({
-        changes: { from: 0, to: editorView.state.doc.length, insert: content || '' }
-    });
+    isProgrammaticChange = true;
+    try {
+        editorView.dispatch({
+            changes: { from: 0, to: editorView.state.doc.length, insert: content || '' }
+        });
+    } finally {
+        isProgrammaticChange = false;
+    }
 }
 
 export function getEditorContent() {
@@ -1993,9 +2207,17 @@ export function applyFormatting(formatType) {
     }
 
     const originalFocus = editorView.focus.bind(editorView);
+    // onFormattingApplied() itself calls editorView.focus(); guard against re-entering this wrapper
+    let inFormattingHook = false;
     editorView.focus = () => {
         originalFocus();
-        onFormattingApplied();
+        if (inFormattingHook) return;
+        inFormattingHook = true;
+        try {
+            onFormattingApplied();
+        } finally {
+            inFormattingHook = false;
+        }
     };
 
     try {
@@ -2015,19 +2237,29 @@ export function applyFormatting(formatType) {
         }
 
         const currentText = line.text;
+        const oldOffset = from - line.from;
         let changes;
+        let newText;
+        let newOffset;
         if (currentText.startsWith(prefix)) {
-            // Toggle off: remove prefix
+            // Toggle off: remove the prefix; the caret moves left by the same amount
+            newText = currentText.slice(prefix.length);
             changes = { from: line.from, to: line.from + prefix.length, insert: '' };
+            newOffset = oldOffset - prefix.length;
         } else {
-            // Strip any conflicting heading/quote/task prefix before applying new one
+            // Strip any conflicting heading/quote/task prefix before applying the new one
             const cleanedText = currentText.replace(/^(#{1,6}\s+|>\s+|- \[[ x]\]\s+)/, '');
-            changes = { from: line.from, to: line.to, insert: prefix + cleanedText };
+            const removedLen = currentText.length - cleanedText.length;
+            newText = prefix + cleanedText;
+            changes = { from: line.from, to: line.to, insert: newText };
+            newOffset = oldOffset - removedLen + prefix.length;
         }
-
+        // Clamp to the *new* line (the old calculation could point past the end of the
+        // document, which throws "Selection points outside of document" and drops the edit)
+        newOffset = Math.max(0, Math.min(newOffset, newText.length));
         editorView.dispatch({
             changes,
-            selection: { anchor: Math.min(line.from + prefix.length + (from - line.from), state.doc.length + prefix.length) }
+            selection: { anchor: line.from + newOffset }
         });
         editorView.focus();
         return;

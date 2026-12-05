@@ -2,14 +2,20 @@
 // Linear & Raycast Tech-Noir Architecture & Dark/Light Theming
 // Impeccable Craft & UI-UX Pro Max Design System
 
-import { setupEditor, setEditorContent, getEditorContent, focusEditor, updateEditorTheme, applyFormatting, openFindReplace, closeFindReplace, showPreviewSelectionBubble, hidePreviewSelectionBubble, syncPreviewSelectionToEditor } from './editor.js?v=4.20';
-import { renderPreview, copyToClipboard, toggleBlockView } from './markdown.js?v=4.20';
-import { initSidebar, renderSidebar, clearSearch, getSelectedTag, setSelectedTag } from './sidebar.js?v=4.20';
-import { showDialog, initDiagramModal, closeDiagramModal, openSettingsModal, closeSettingsModal, initSettingsModal, applyEditorTypography } from './modals.js?v=4.20';
-import { fsSync } from './fsSync.js?v=4.20';
-import { exporter } from './exporter.js?v=4.20';
-import { syncService } from './syncService.js?v=4.20';
-import { eventBus } from './events.js?v=4.20';
+import { setupEditor, setEditorContent, getEditorContent, focusEditor, updateEditorTheme, applyFormatting, openFindReplace, closeFindReplace, showPreviewSelectionBubble, hidePreviewSelectionBubble, syncPreviewSelectionToEditor } from './editor.js?v=4.21';
+import { renderPreview, copyToClipboard, toggleBlockView } from './markdown.js?v=4.21';
+import { initSidebar, renderSidebar, clearSearch, getSelectedTag, setSelectedTag } from './sidebar.js?v=4.21';
+import { showDialog, initDiagramModal, closeDiagramModal, openSettingsModal, closeSettingsModal, initSettingsModal, applyEditorTypography } from './modals.js?v=4.21';
+import { fsSync } from './fsSync.js?v=4.21';
+import { exporter } from './exporter.js?v=4.21';
+import { syncService } from './syncService.js?v=4.21';
+import { eventBus } from './events.js?v=4.21';
+import { showToast } from './toast.js?v=4.21';
+import { openTrash } from './trash.js?v=4.21';
+import { initCommandPalette } from './palette.js?v=4.21';
+import { initShortcuts, openCheatsheet } from './shortcuts.js?v=4.21';
+import { initMoreMenu } from './moremenu.js?v=4.21';
+import { toggleFocusMode, noteViewModeChanged } from './focus.js?v=4.21';
 
 // Global accessibility for modals & settings
 window.openSettingsModal = openSettingsModal;
@@ -51,12 +57,12 @@ export function setTheme(theme) {
     if (isDark) {
         document.documentElement.classList.add('dark');
         if (themeIcon) {
-            themeIcon.className = 'fa-solid fa-moon text-indigo-400';
+            themeIcon.className = 'fa-solid fa-moon text-indigo-400 w-4 text-center';
         }
     } else {
         document.documentElement.classList.remove('dark');
         if (themeIcon) {
-            themeIcon.className = 'fa-solid fa-sun text-amber-500';
+            themeIcon.className = 'fa-solid fa-sun text-amber-500 w-4 text-center';
         }
     }
 
@@ -266,7 +272,7 @@ async function loadNotes() {
             let directNote = notes.find(n => String(n.id) === String(currentPasteId) || String(n.cloudId) === String(currentPasteId));
             if (!directNote) {
                 try {
-                    const res = await fetch(`/api/pastes/${currentPasteId}`);
+                    const res = await fetch(`/api/pastes/${encodeURIComponent(currentPasteId)}`);
                     if (res.ok) {
                         const data = await res.json();
                         directNote = {
@@ -320,16 +326,27 @@ async function loadNotes() {
                 });
                 if (res.ok) {
                     const data = await res.json();
+                    // Re-key under the server id and drop the temporary local record,
+                    // otherwise the next load sees it as a second, local-only note.
+                    const tempId = starterNote.id;
                     starterNote.cloudId = data.id;
                     starterNote.id = String(data.id);
+                    await syncService.deleteNote(tempId, { ...starterNote, id: tempId });
                     await syncService.saveNote(starterNote);
                 }
             } catch (e) {}
         }
 
-        // Cache all notes locally
+        // Cache notes locally, skipping ones identical to the copy we just loaded
+        // (avoids re-writing every IndexedDB record and disk file on every page load)
+        const noteKey = (n) => n.cloudId ? String(n.cloudId) : String(n.id);
+        const localByKey = new Map(localNotes.map(ln => [noteKey(ln), ln]));
         for (const n of notes) {
-            await syncService.saveNote(n);
+            const l = localByKey.get(noteKey(n));
+            const unchanged = l && String(l.id) === String(n.id) && l.content === n.content &&
+                l.title === n.title && l.tags === n.tags && l.folder === n.folder &&
+                !!l.isPinned === !!n.isPinned && l.updatedAt === n.updatedAt;
+            if (!unchanged) await syncService.saveNote(n);
         }
 
         if (!currentNoteId && notes.length > 0) {
@@ -340,9 +357,51 @@ async function loadNotes() {
     }
 }
 
-async function saveNoteContent(id, content) {
+// Server-side limits (must match the @Size constraints on the DTOs)
+const MAX_FIELD_LEN = 255;
+const MAX_CONTENT_LEN = 5_000_000;
+
+function setSyncBadge(state, detail = '') {
+    const badge = document.getElementById('syncStatusBadge');
+    if (!badge) return;
+    const variants = {
+        saving: ['bg-amber-400 animate-pulse', 'Saving...'],
+        synced: ['bg-emerald-400', 'Synced'],
+        warn: ['bg-rose-400', detail || 'Not synced to server']
+    };
+    const [dotClass, label] = variants[state] || variants.synced;
+    badge.innerHTML = '';
+    badge.dataset.state = variants[state] ? state : 'synced';
+    const dot = document.createElement('span');
+    dot.className = `w-1.5 h-1.5 rounded-full ${dotClass}`;
+    const text = document.createElement('span');
+    text.textContent = label;
+    badge.append(dot, text);
+    badge.title = state === 'warn' ? 'Your note is saved in this browser but the server did not accept the update.' : '';
+}
+
+// Wait for any queued/in-flight server sync of a note (used before deleting it)
+async function drainSync(note) {
+    const pending = note && cloudSyncQueues.get(note.id);
+    if (pending) await pending.catch(() => {});
+}
+
+// Serialize server syncs per note so rapid saves can't create duplicate server records
+const cloudSyncQueues = new Map();
+
+function saveNoteContent(id, content) {
+    const prev = cloudSyncQueues.get(id) || Promise.resolve();
+    const next = prev.catch(() => {}).then(() => saveNoteContentNow(id, content));
+    cloudSyncQueues.set(id, next);
+    const cleanup = () => { if (cloudSyncQueues.get(id) === next) cloudSyncQueues.delete(id); };
+    next.then(cleanup, cleanup);
+    return next;
+}
+
+async function saveNoteContentNow(id, content) {
     const note = notes.find(n => n.id === id);
-    if (!note) return;
+    if (!note) return true;
+    let serverOk = true;
 
     note.content = content;
     note.updatedAt = Date.now();
@@ -364,17 +423,29 @@ async function saveNoteContent(id, content) {
 
     await syncService.saveNote(note);
 
+    // The note may have been deleted while we awaited local storage: don't resurrect it
+    if (!notes.includes(note)) {
+        await syncService.deleteNote(note.id, note);
+        return true;
+    }
+
     // Sync to backend if cloud-linked or newly saved
     try {
         const payload = {
-            title: note.title,
+            title: (note.title || '').slice(0, MAX_FIELD_LEN),
             content,
-            tags: note.tags || '',
+            tags: (note.tags || '').slice(0, MAX_FIELD_LEN),
             isPinned: !!note.isPinned,
-            folder: note.folder || 'General'
+            folder: (note.folder || 'General').slice(0, MAX_FIELD_LEN)
         };
 
-        if (!note.cloudId) {
+        if (content.length > MAX_CONTENT_LEN) {
+            setSyncBadge('warn', 'Too large to sync');
+            console.warn(`Note exceeds ${MAX_CONTENT_LEN} characters; kept locally only.`);
+            return false;
+        }
+
+        const createOnServer = async () => {
             const res = await fetch('/api/pastes', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -382,19 +453,46 @@ async function saveNoteContent(id, content) {
             });
             if (res.ok) {
                 const data = await res.json();
+                if (!notes.includes(note)) {
+                    // Deleted while the create was in flight: remove the orphan we just made
+                    await fetch(`/api/pastes/${encodeURIComponent(data.id)}`, { method: 'DELETE' }).catch(() => {});
+                    return;
+                }
                 note.cloudId = data.id;
                 await syncService.saveNote(note);
-                window.history.pushState({}, '', `?id=${data.id}`);
+                window.history.replaceState({}, '', `?id=${data.id}`);
                 titleChanged = true;
+            } else {
+                serverOk = false;
+                console.warn(`Server rejected note create: ${res.status}`);
             }
+        };
+
+        if (!note.cloudId) {
+            await createOnServer();
         } else {
-            await fetch(`/api/pastes/${note.cloudId}`, {
+            const res = await fetch(`/api/pastes/${encodeURIComponent(note.cloudId)}`, {
                 method: 'PUT',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(payload)
             });
+            if (res.status === 404) {
+                // Only re-create if the record is confirmed gone (a stray 404 from a proxy or a
+                // stale id must not spawn duplicates)
+                const probe = await fetch(`/api/pastes/${encodeURIComponent(note.cloudId)}`);
+                if (probe.status === 404 && notes.includes(note)) {
+                    note.cloudId = null;
+                    await createOnServer();
+                } else {
+                    serverOk = false;
+                }
+            } else if (!res.ok) {
+                serverOk = false;
+                console.warn(`Server rejected note update: ${res.status}`);
+            }
         }
     } catch (e) {
+        serverOk = false;
         console.warn("Backend sync failed; local copy saved.", e);
     }
 
@@ -402,6 +500,7 @@ async function saveNoteContent(id, content) {
     if (titleChanged) {
         renderSidebar(notes, currentNoteId, '', customFolders);
     }
+    return serverOk;
 }
 
 async function saveNoteState(note) {
@@ -556,6 +655,7 @@ window.createNewFolder = createNewFolder;
 export async function deleteFolder(folderName) {
     if (folderName === 'General' || folderName === 'Standalone') return;
     const folderNotes = notes.filter(n => n.folder === folderName);
+    let trashedInFolder = [];
 
     if (folderNotes.length > 0) {
         const noteTitles = folderNotes.map(n => `"${n.title}"`).slice(0, 3).join(', ');
@@ -567,15 +667,20 @@ export async function deleteFolder(folderName) {
             itemName: folderName,
             itemType: 'Folder',
             itemDetails: `${folderNotes.length} note${folderNotes.length === 1 ? '' : 's'} inside: ${noteTitles}${extra}`,
-            message: 'Deleting this folder will permanently remove all notes inside it from local disk and session memory.',
-            confirmText: 'Delete Folder & Notes'
+            message: 'The folder and its notes will be moved to Trash. You can restore them for 30 days.',
+            confirmText: 'Move to Trash'
         });
         if (!confirmed) return;
 
+        if (folderNotes.some(n => n.id === currentNoteId)) discardPendingSave();
         for (const note of folderNotes) {
+            await drainSync(note);
+            notes = notes.filter(n => n !== note);
             await syncService.deleteNote(note.id, note);
+            await deleteFromServer(note);
         }
         notes = notes.filter(n => n.folder !== folderName);
+        trashedInFolder = folderNotes;
     } else {
         const confirmed = await showDialog({
             title: `Delete Empty Folder?`,
@@ -593,11 +698,24 @@ export async function deleteFolder(folderName) {
     saveCustomFolders();
 
     if (!notes.some(n => n.id === currentNoteId)) {
-        currentNoteId = notes.length > 0 ? String(notes[0].id) : null;
-        if (currentNoteId) await switchNote(currentNoteId);
+        if (notes.length > 0) {
+            await activateNote(String(notes[0].id));
+        } else {
+            currentNoteId = null;
+            await createNewNote('General');
+        }
     }
 
     renderSidebar(notes, currentNoteId, '', customFolders);
+
+    if (trashedInFolder.length > 0) {
+        showToast({
+            message: `Folder “${folderName}” and ${trashedInFolder.length} note${trashedInFolder.length === 1 ? '' : 's'} moved to Trash`,
+            type: 'trash',
+            actionLabel: 'Undo',
+            onAction: () => restoreDeletedNotes(trashedInFolder, { folderToRestore: folderName })
+        });
+    }
 }
 window.deleteFolder = deleteFolder;
 
@@ -648,13 +766,13 @@ export async function flushPendingSave() {
         const activeNote = notes.find(n => n.id === currentNoteId);
         if (activeNote) {
             const currentContent = getEditorContent();
-            await saveNoteContent(currentNoteId, currentContent);
+            const synced = await saveNoteContent(currentNoteId, currentContent);
+            hasUnsavedChanges = false;
+            setSyncBadge(synced === false ? 'warn' : 'synced');
+            return;
         }
         hasUnsavedChanges = false;
-        const syncBadge = document.getElementById('syncStatusBadge');
-        if (syncBadge) {
-            syncBadge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.8)]"></span><span>Synced</span>`;
-        }
+        setSyncBadge('synced');
     }
 }
 
@@ -716,7 +834,6 @@ export async function createNewNote(targetFolder = null, initialTitle = null) {
     }
 }
 window.createNewNote = createNewNote;
-window.createNewNote = createNewNote;
 
 export function updateActiveNoteHeader(note) {
     const titleInput = document.getElementById('noteTitleInput');
@@ -748,7 +865,14 @@ export function updateActiveNoteHeader(note) {
             tagList.forEach(tag => {
                 const pill = document.createElement('span');
                 pill.className = 'flex items-center gap-1 text-[9px] font-mono px-1.5 py-0.2 rounded bg-[var(--code-inline-bg)] text-[var(--code-inline-text)] border border-[var(--code-inline-border)] shrink-0';
-                pill.innerHTML = `<span>#${tag}</span><button type="button" class="hover:text-rose-400 opacity-60 hover:opacity-100 transition-opacity" title="Remove #${tag} from this note"><i class="fa-solid fa-xmark text-[8px]"></i></button>`;
+                const label = document.createElement('span');
+                label.textContent = `#${tag}`;
+                const removeBtn = document.createElement('button');
+                removeBtn.type = 'button';
+                removeBtn.className = 'hover:text-rose-400 opacity-60 hover:opacity-100 transition-opacity';
+                removeBtn.title = `Remove #${tag} from this note`;
+                removeBtn.innerHTML = '<i class="fa-solid fa-xmark text-[8px]"></i>';
+                pill.append(label, removeBtn);
                 pill.querySelector('button').onclick = (e) => {
                     e.stopPropagation();
                     removeTagFromActiveNote(tag);
@@ -788,8 +912,12 @@ export async function addTagToActiveNote(newTag) {
         : [];
 
     if (!existing.some(t => t.toLowerCase() === clean.toLowerCase())) {
-        existing.push(clean);
-        activeNote.tags = existing.join(', ');
+        const joined = [...existing, clean].join(', ');
+        if (joined.length > 255) {
+            await showDialog({ title: 'Too Many Tags', type: 'alert', message: 'Tags for a note can total at most 255 characters.' });
+            return;
+        }
+        activeNote.tags = joined;
         activeNote.updatedAt = Date.now();
         await syncService.saveNote(activeNote);
 
@@ -949,13 +1077,67 @@ export async function togglePinNote(id) {
 }
 window.togglePinNote = togglePinNote;
 
+// Cancel any debounced save/unsaved flag (used when the note it belongs to is gone)
+function discardPendingSave() {
+    if (saveTimeout) {
+        clearTimeout(saveTimeout);
+        saveTimeout = null;
+    }
+    hasUnsavedChanges = false;
+}
+
+async function deleteFromServer(note) {
+    if (!note || !note.cloudId) return;
+    try {
+        const res = await fetch(`/api/pastes/${encodeURIComponent(note.cloudId)}`, { method: 'DELETE' });
+        if (!res.ok && res.status !== 404) {
+            console.warn(`Server refused delete of note ${note.cloudId}: ${res.status}`);
+        }
+    } catch (e) {
+        console.warn("Could not delete note from server API", e);
+    }
+}
+
+// Most-recently-opened notes (powers the quick switcher's default ordering)
+const RECENT_KEY = 'devvault_recent_notes';
+const RECENT_MAX = 30;
+function getRecentIds() {
+    try {
+        const v = JSON.parse(localStorage.getItem(RECENT_KEY) || '[]');
+        return Array.isArray(v) ? v.map(String) : [];
+    } catch (e) { return []; }
+}
+function touchRecent(id) {
+    try {
+        const sid = String(id);
+        const next = [sid, ...getRecentIds().filter(x => x !== sid)].slice(0, RECENT_MAX);
+        localStorage.setItem(RECENT_KEY, JSON.stringify(next));
+    } catch (e) { /* storage unavailable: recents are a nicety */ }
+}
+
+// Force-load a note into the editor even if it is already the "current" id
+async function activateNote(id) {
+    currentNoteId = null;
+    if (id) {
+        await switchNote(id);
+    } else {
+        setEditorContent('');
+        updateStatsDock('');
+        updateActiveNoteHeader(null);
+        const emptyPreview = document.getElementById('preview-container');
+        if (emptyPreview) renderPreview('', emptyPreview);
+        renderSidebar(notes, currentNoteId, '', customFolders);
+    }
+}
+
 export async function switchNote(id) {
     if (currentNoteId === id) return;
     await flushPendingSave();
 
-    currentNoteId = id;
     const note = notes.find(n => n.id === id);
     if (!note) return;
+    currentNoteId = id;
+    touchRecent(id);
 
     setEditorContent(note.content);
     updateStatsDock(note.content);
@@ -982,6 +1164,67 @@ export async function renameNote(id) {
     }
 }
 
+// Put notes that were just deleted back (local storage, disk mirror and server Trash)
+async function restoreDeletedNotes(restoredNotes, { folderToRestore = null } = {}) {
+    let first = null;
+    for (const note of restoredNotes) {
+        if (notes.includes(note)) continue;
+        if (note.cloudId) {
+            try {
+                const res = await fetch(`/api/pastes/${encodeURIComponent(note.cloudId)}/restore`, { method: 'POST' });
+                // Purged or never trashed: the next save re-creates it on the server
+                if (res.status === 404) note.cloudId = null;
+            } catch (e) {
+                console.warn('Could not reach the server to restore note; restored locally only.', e);
+            }
+        }
+        notes.push(note);
+        await syncService.saveNote(note);
+        if (!first) first = note;
+        // Push the local copy (also re-creates the record when the server no longer has it)
+        saveNoteContent(note.id, note.content || '');
+    }
+    if (folderToRestore && !customFolders.includes(folderToRestore)) {
+        customFolders.push(folderToRestore);
+        saveCustomFolders();
+    }
+    if (first) await activateNote(String(first.id));
+    else renderSidebar(notes, currentNoteId, '', customFolders);
+}
+
+// Add a note the server just un-trashed (from the Trash panel) back into the workspace
+async function addRestoredServerNote(p) {
+    const key = String(p.id);
+    if (notes.some(n => String(n.cloudId) === key || String(n.id) === key)) return;
+    const note = {
+        id: key,
+        cloudId: p.id,
+        parentId: null,
+        title: p.title || 'Untitled Note',
+        content: p.content || '',
+        tags: p.tags || '',
+        isPinned: Boolean(p.isPinned),
+        folder: p.folder || 'General',
+        updatedAt: p.updatedAt ? new Date(p.updatedAt).getTime() : Date.now(),
+        isExpanded: true
+    };
+    notes.push(note);
+    if (note.folder && note.folder !== 'General' && note.folder !== 'Standalone' && !customFolders.includes(note.folder)) {
+        customFolders.push(note.folder);
+        saveCustomFolders();
+    }
+    await syncService.saveNote(note);
+    await switchNote(note.id);
+}
+
+function openTrashPanel() {
+    openTrash({
+        onRestored: addRestoredServerNote,
+        confirm: (o) => showDialog({ type: 'danger', ...o })
+    });
+}
+window.openTrashPanel = openTrashPanel;
+
 export async function deleteNote(id) {
     if (notes.length <= 1) {
         await showDialog({
@@ -996,46 +1239,27 @@ export async function deleteNote(id) {
     const noteToDelete = notes.find(n => String(n.id) === strId || (n.cloudId && String(n.cloudId) === strId));
     if (!noteToDelete) return;
 
-    const words = (noteToDelete.content || '').trim().length > 0 ? (noteToDelete.content || '').trim().split(/\s+/).length : 0;
-    const chars = (noteToDelete.content || '').length;
-    const folder = (noteToDelete.folder && noteToDelete.folder !== 'Standalone' && noteToDelete.folder !== 'General') ? noteToDelete.folder : 'Root Vault';
-    const tagList = (noteToDelete.tags || '').split(',').map(t => t.trim().replace(/^#/, '')).filter(Boolean);
-    const tagInfo = tagList.length > 0 ? `Tags: #${tagList.join(', #')}` : '';
+    const deletingActive = String(currentNoteId) === String(noteToDelete.id);
+    if (deletingActive) discardPendingSave();
+    await drainSync(noteToDelete);
 
-    const detailParts = [`${words} words`, `${chars} characters`];
-    if (tagInfo) detailParts.push(tagInfo);
+    notes = notes.filter(n => n !== noteToDelete);
+    await syncService.deleteNote(noteToDelete.id, noteToDelete);
+    await deleteFromServer(noteToDelete);
 
-    const isConfirmed = await showDialog({
-        title: 'Delete Note Permanently?',
-        type: 'danger',
-        itemName: `${noteToDelete.title || 'Untitled Note'}.md`,
-        itemType: 'Note',
-        itemFolder: folder,
-        itemDetails: detailParts.join(' • '),
-        message: 'This note will be permanently removed from your local disk folder and session storage.',
-        confirmText: 'Delete Note'
-    });
-    if (!isConfirmed) return;
-
-    notes = notes.filter(n => String(n.id) !== strId && (!n.cloudId || String(n.cloudId) !== strId));
-    await syncService.deleteNote(id, noteToDelete);
-
-    if (noteToDelete && noteToDelete.cloudId) {
-        try {
-            await fetch(`/api/pastes/${noteToDelete.cloudId}`, { method: 'DELETE' });
-        } catch (e) {
-            console.warn("Could not delete note from server API", e);
-        }
-    }
-
-    if (String(currentNoteId) === strId) {
-        currentNoteId = notes.length > 0 ? String(notes[0].id) : null;
-        if (currentNoteId) {
-            switchNote(currentNoteId);
-        }
+    if (deletingActive) {
+        await activateNote(notes.length > 0 ? String(notes[0].id) : null);
     }
 
     renderSidebar(notes, currentNoteId, '', customFolders);
+
+    // Deleting is reversible: the server keeps the note in its Trash and this toast restores it
+    showToast({
+        message: `“${noteToDelete.title || 'Untitled Note'}” moved to Trash`,
+        type: 'trash',
+        actionLabel: 'Undo',
+        onAction: () => restoreDeletedNotes([noteToDelete])
+    });
 }
 window.deleteNote = deleteNote;
 
@@ -1044,14 +1268,22 @@ window.deleteNote = deleteNote;
 // -----------------------------------------------------
 export function updateStatsDock(content) {
     const rawText = content || '';
-    const words = rawText.trim().length > 0 ? rawText.trim().split(/\s+/).length : 0;
+    // Count words with a single scan (no intermediate array: this runs on every keystroke)
+    let words = 0;
+    let inWord = false;
+    for (let i = 0; i < rawText.length; i++) {
+        const c = rawText.charCodeAt(i);
+        const isSpace = c === 32 || (c >= 9 && c <= 13) || c === 160 || c === 0x2028 || c === 0x2029 || c === 0xFEFF;
+        if (isSpace) inWord = false;
+        else if (!inWord) { inWord = true; words++; }
+    }
     const chars = rawText.length;
 
     const wordEl = document.getElementById('statWordCount');
     const charEl = document.getElementById('statCharCount');
 
-    if (wordEl) wordEl.innerHTML = `<i class="fa-solid fa-font text-[10px] text-content-muted"></i><span>${words} words</span>`;
-    if (charEl) charEl.textContent = `${chars} chars`;
+    if (wordEl) wordEl.textContent = `${words} ${words === 1 ? 'word' : 'words'}`;
+    if (charEl) charEl.textContent = `${chars} ${chars === 1 ? 'char' : 'chars'}`;
 }
 
 function handleEditorChange(content) {
@@ -1060,42 +1292,44 @@ function handleEditorChange(content) {
 
     updateStatsDock(content);
 
-    const syncBadge = document.getElementById('syncStatusBadge');
-    if (syncBadge) {
-        syncBadge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse"></span><span>Saving...</span>`;
-    }
+    setSyncBadge('saving');
 
     if (currentNoteId) {
         const targetNoteId = currentNoteId;
         saveTimeout = setTimeout(async () => {
-            await saveNoteContent(targetNoteId, content);
+            const synced = await saveNoteContent(targetNoteId, content);
             if (currentNoteId === targetNoteId) {
                 hasUnsavedChanges = false;
             }
-
-            if (syncBadge) {
-                syncBadge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.8)]"></span><span>Synced</span>`;
-            }
+            setSyncBadge(synced === false ? 'warn' : 'synced');
         }, 1000);
     }
 
+    // Large notes re-render more slowly, so wait longer between keystrokes before re-rendering
+    // (keeps typing responsive: 350ms for small notes, up to 1.5s for very large ones).
     clearTimeout(renderTimeout);
+    const renderDelay = Math.min(1500, 350 + Math.floor(content.length / 200));
     renderTimeout = setTimeout(() => {
         const previewContainer = document.getElementById('preview-container');
         renderPreview(content, previewContainer);
-    }, 350);
+    }, renderDelay);
 }
 
 // -----------------------------------------------------
 // 3-Way Layout Mode Switcher (Edit | Split | Preview)
 // -----------------------------------------------------
-export function toggleAppMode(mode) {
+export function toggleAppMode(mode, { persist = true } = {}) {
+    if (mode === 'preview') mode = 'read';
     const isMobile = window.innerWidth < 768;
     // On mobile devices, split view is disabled to prevent squashed unreadable panels
     if (isMobile && mode === 'split') {
         mode = currentLayoutMode === 'read' ? 'read' : 'edit';
     }
     currentLayoutMode = mode;
+    if (persist) {
+        try { localStorage.setItem('devvault_view_mode', mode); } catch (e) { /* ignore */ }
+        noteViewModeChanged();
+    }
 
     const editBtn = document.getElementById('modeEditBtn');
     const splitBtn = document.getElementById('modeSplitBtn');
@@ -1104,15 +1338,17 @@ export function toggleAppMode(mode) {
     const previewSection = document.getElementById('preview-section');
     const resizer = document.getElementById('resizer');
 
-    // Reset button base classes
+    // Reset the active marker (the buttons are styled by .mode-btn in style.css)
     [editBtn, splitBtn, readBtn].forEach(btn => {
         if (btn) {
-            btn.className = 'px-2.5 sm:px-3 py-1 text-xs font-medium transition-all text-content-muted hover:text-content-primary rounded-md flex items-center gap-1 cursor-pointer';
+            btn.classList.remove('is-active');
+            btn.setAttribute('aria-pressed', 'false');
         }
     });
+    const markActive = (btn) => { if (btn) { btn.classList.add('is-active'); btn.setAttribute('aria-pressed', 'true'); } };
 
     if (mode === 'edit') {
-        if (editBtn) editBtn.className = 'px-2.5 sm:px-3 py-1 text-xs font-semibold transition-all bg-indigo-600 text-white rounded-md shadow-sm flex items-center gap-1 cursor-pointer';
+        markActive(editBtn);
         if (editorSection) {
             editorSection.classList.remove('hidden', 'w-1/2');
             editorSection.classList.add('w-full');
@@ -1123,7 +1359,7 @@ export function toggleAppMode(mode) {
         }
         if (resizer) resizer.classList.add('hidden');
     } else if (mode === 'read' || mode === 'preview') {
-        if (readBtn) readBtn.className = 'px-2.5 sm:px-3 py-1 text-xs font-semibold transition-all bg-indigo-600 text-white rounded-md shadow-sm flex items-center gap-1 cursor-pointer';
+        markActive(readBtn);
         if (editorSection) {
             editorSection.classList.add('hidden');
         }
@@ -1135,7 +1371,7 @@ export function toggleAppMode(mode) {
         if (resizer) resizer.classList.add('hidden');
     } else {
         // 'split' (Tablets & Laptops)
-        if (splitBtn) splitBtn.className = 'hidden md:flex px-2.5 sm:px-3 py-1 text-xs font-semibold transition-all bg-indigo-600 text-white rounded-md shadow-sm items-center gap-1 cursor-pointer';
+        markActive(splitBtn);
         if (editorSection) {
             editorSection.classList.remove('hidden', 'w-full');
             editorSection.classList.add('w-1/2');
@@ -1150,6 +1386,7 @@ export function toggleAppMode(mode) {
     }
 }
 window.toggleAppMode = toggleAppMode;
+window.getLayoutMode = () => currentLayoutMode;
 
 // -----------------------------------------------------
 // Dual Synchronized Scrolling Controller ("Two Scroll")
@@ -1203,17 +1440,9 @@ export function toggleSyncScroll() {
     const btn = document.getElementById('syncScrollBtn');
     const icon = document.getElementById('syncScrollIcon');
     const text = document.getElementById('syncScrollText');
-    if (btn) {
-        if (syncScrollEnabled) {
-            btn.className = 'flex items-center gap-1.5 px-2.5 py-1 rounded bg-card border border-accent/40 text-accent-light text-[11px] transition-all cursor-pointer shadow-sm';
-            if (icon) icon.className = 'fa-solid fa-arrows-up-down text-[10px] text-accent-light';
-            if (text) text.textContent = 'Sync Scroll';
-        } else {
-            btn.className = 'flex items-center gap-1.5 px-2.5 py-1 rounded bg-card border border-border-subtle text-content-muted hover:text-content-primary text-[11px] transition-all cursor-pointer';
-            if (icon) icon.className = 'fa-solid fa-arrows-up-down text-[10px] text-content-muted opacity-50';
-            if (text) text.textContent = 'Independent';
-        }
-    }
+    if (btn) btn.setAttribute('aria-checked', String(syncScrollEnabled));
+    if (icon) icon.className = `fa-solid fa-arrows-up-down w-4 text-center ${syncScrollEnabled ? 'text-accent-light' : 'text-content-muted'}`;
+    if (text) text.textContent = syncScrollEnabled ? 'Sync scroll: on' : 'Sync scroll: off';
 }
 window.toggleSyncScroll = toggleSyncScroll;
 
@@ -1317,9 +1546,9 @@ export function setPageWidth(width) {
     }
 
     if (toggleBtn) {
-        toggleBtn.innerHTML = isFull 
-            ? '<i class="fa-solid fa-compress text-[10px] text-accent-light mr-1"></i><span class="font-mono text-[10px]">Standard</span>'
-            : '<i class="fa-solid fa-expand text-[10px] text-accent-light mr-1"></i><span class="font-mono text-[10px]">Full Width</span>';
+        toggleBtn.innerHTML = isFull
+            ? '<i class="fa-solid fa-compress text-accent-light w-4 text-center"></i><span>Standard width preview</span>'
+            : '<i class="fa-solid fa-expand text-accent-light w-4 text-center"></i><span>Full width preview</span>';
     }
 
     localStorage.setItem('devvault_page_width', isFull ? 'full' : String(DEFAULT_PAGE_WIDTH));
@@ -1776,8 +2005,83 @@ async function initApp() {
     });
     renderSidebar(notes, currentNoteId, '', customFolders);
 
+
+    // Command palette & quick switcher (Ctrl/Cmd+K, Ctrl/Cmd+P, Ctrl/Cmd+Shift+P)
+    const clickExport = (action) => () => {
+        const item = document.querySelector(`.export-menu-item[data-action="${action}"]`);
+        if (item) item.click();
+    };
+    const hasNote = () => !!currentNoteId && notes.some(n => n.id === currentNoteId);
+    initCommandPalette({
+        getNotes: () => notes,
+        getCurrentId: () => currentNoteId,
+        getRecentIds,
+        openNote: async (id) => { await switchNote(String(id)); focusEditor(); },
+        createNote: async (title) => { await createNewNote(null, String(title || '').slice(0, MAX_FIELD_LEN)); },
+        getCommands: () => {
+            const active = notes.find(n => n.id === currentNoteId);
+            return [
+                { id: 'new-note', title: 'New note', icon: 'fa-plus', shortcut: 'Alt+N', keywords: ['create', 'add'], run: () => createNewNote('') },
+                { id: 'new-folder', title: 'New folder', icon: 'fa-folder-plus', keywords: ['create', 'directory'], run: () => openCreateItemModal('folder') },
+                { id: 'shortcuts', title: 'Keyboard shortcuts', icon: 'fa-keyboard', shortcut: 'Ctrl+/', keywords: ['keys', 'hotkeys', 'help', 'cheatsheet'], run: () => openCheatsheet() },
+                { id: 'open-trash', title: 'Open trash', icon: 'fa-trash-can', keywords: ['deleted', 'restore', 'bin'], run: () => openTrashPanel() },
+                { id: 'settings', title: 'Open settings', icon: 'fa-gear', shortcut: 'Ctrl+,', keywords: ['preferences', 'options', 'font'], run: () => openSettingsModal() },
+                { id: 'theme', title: 'Toggle dark / light theme', icon: 'fa-circle-half-stroke', keywords: ['appearance', 'mode', 'color'], run: () => toggleTheme() },
+                { id: 'focus-mode', title: 'Focus mode', icon: 'fa-bullseye', keywords: ['zen', 'distraction', 'write', 'fullscreen'], run: () => toggleFocusMode() },
+                { id: 'live-format', title: 'Toggle live formatting', icon: 'fa-wand-magic-sparkles', keywords: ['wysiwyg', 'markdown', 'hide', 'symbols', 'obsidian', 'render'], run: () => window.setLiveFormat(!window.getLiveFormat()) },
+                { id: 'line-numbers', title: 'Toggle line numbers', icon: 'fa-list-ol', keywords: ['gutter', 'editor', 'fold'], run: () => window.setLineNumbers(!window.getLineNumbers()) },
+                { id: 'mode-edit', title: 'View: editor only', icon: 'fa-pen', keywords: ['layout', 'write'], run: () => toggleAppMode('edit') },
+                { id: 'mode-split', title: 'View: split editor and preview', icon: 'fa-table-columns', keywords: ['layout'], run: () => toggleAppMode('split') },
+                { id: 'mode-read', title: 'View: preview only', icon: 'fa-eye', keywords: ['layout', 'read'], run: () => toggleAppMode('read') },
+                { id: 'width', title: 'Toggle full-width preview', icon: 'fa-arrows-left-right', keywords: ['page', 'wide'], run: () => togglePageWidth() },
+                { id: 'sync-scroll', title: 'Toggle synchronized scrolling', icon: 'fa-arrows-up-down', keywords: ['scroll'], run: () => toggleSyncScroll() },
+                { id: 'find', title: 'Find in note', icon: 'fa-magnifying-glass', shortcut: 'Ctrl+F', keywords: ['search'], when: hasNote, run: () => openFindReplace(false) },
+                { id: 'replace', title: 'Find and replace in note', icon: 'fa-right-left', shortcut: 'Ctrl+H', keywords: ['substitute'], when: hasNote, run: () => openFindReplace(true) },
+                { id: 'pin', title: active && active.isPinned ? 'Unpin current note' : 'Pin current note', icon: 'fa-thumbtack', keywords: ['favorite', 'favourite'], when: hasNote, run: () => togglePinNote(currentNoteId) },
+                { id: 'rename', title: 'Rename current note', icon: 'fa-pen-to-square', when: hasNote, run: () => renameNote(currentNoteId) },
+                { id: 'delete', title: 'Delete current note', subtitle: 'Moves to trash', icon: 'fa-trash', shortcut: 'Ctrl+Shift+D', keywords: ['remove'], when: hasNote, run: () => deleteNote(currentNoteId) },
+                { id: 'export-pdf', title: 'Export as PDF', icon: 'fa-file-pdf', keywords: ['download', 'print'], when: hasNote, run: clickExport('export-pdf') },
+                { id: 'export-docx', title: 'Export as Word document', icon: 'fa-file-word', keywords: ['download', 'docx'], when: hasNote, run: clickExport('export-docx') },
+                { id: 'export-png', title: 'Export as image (PNG)', icon: 'fa-image', keywords: ['download', 'screenshot'], when: hasNote, run: clickExport('export-png') },
+                { id: 'export-md', title: 'Export as Markdown', icon: 'fa-file-lines', keywords: ['download', 'raw'], when: hasNote, run: clickExport('export-md') },
+                { id: 'export-zip', title: 'Export entire vault (ZIP)', icon: 'fa-file-zipper', keywords: ['download', 'backup', 'archive'], run: clickExport('export-zip') },
+                window.fsSync && window.fsSync.isLinked()
+                    ? { id: 'sync-disk', title: 'Sync with local folder now', icon: 'fa-rotate', keywords: ['disk', 'refresh'], run: () => syncWithDiskNow() }
+                    : { id: 'link-folder', title: 'Link a local folder', icon: 'fa-folder-open', keywords: ['disk', 'sync', 'mirror'], run: () => connectLocalFolder() }
+            ];
+        }
+    });
+
+
+    // Keyboard shortcuts (registry + dispatcher in shortcuts.js)
+    initShortcuts({
+        formatter: (format) => applyFormatting(format),
+        actions: {
+            'focus-mode': () => toggleFocusMode(),
+            'cheatsheet': () => openCheatsheet(),
+            'cheatsheet-q': () => openCheatsheet(),
+            'toggle-theme': () => toggleTheme(),
+            'toggle-sidebar': () => { if (document.body.classList.contains('focus-mode')) return; const t = document.getElementById('sidebarToggle'); if (t) t.click(); },
+            'focus-search': () => {
+                const input = document.getElementById('noteSearchInput');
+                if (!input) return;
+                if (input.offsetWidth === 0) { const t = document.getElementById('sidebarToggle'); if (t) t.click(); }
+                setTimeout(() => { input.focus(); input.select(); }, 60);
+            }
+        }
+    });
+
+    const trashBtn = document.getElementById('openTrashBtn');
+    if (trashBtn) trashBtn.addEventListener('click', openTrashPanel);
+
+    // Top-bar "more" menu (theme, settings, shortcuts, preview options)
+    initMoreMenu({ onShortcuts: () => openCheatsheet() });
+    const focusBtn = document.getElementById('focusModeBtn');
+    if (focusBtn) focusBtn.addEventListener('click', () => toggleFocusMode());
+
     // 4. Initialize Active Note Header & Inputs
     updateActiveNoteHeader(activeNote);
+    updateStatsDock(activeNote ? activeNote.content : '');
 
     // Note Title Input (Instant 2-way sync)
     const titleInput = document.getElementById('noteTitleInput');
@@ -2041,16 +2345,17 @@ async function initApp() {
     }
 
     // 9. Dynamic Screen-Aware Responsive Initial Layout Mode
-    if (window.innerWidth < 768) {
-        toggleAppMode('edit');
-    } else {
-        toggleAppMode('split');
-    }
+    // Default is the distraction-free editor; the last view you chose is remembered
+    let savedMode = null;
+    try { savedMode = localStorage.getItem('devvault_view_mode'); } catch (e) { /* ignore */ }
+    let startMode = ['edit', 'split', 'read'].includes(savedMode) ? savedMode : 'edit';
+    if (window.innerWidth < 768 && startMode === 'split') startMode = 'edit';
+    toggleAppMode(startMode, { persist: false });
 
     window.addEventListener('resize', () => {
         const isMobile = window.innerWidth < 768;
         if (isMobile && currentLayoutMode === 'split') {
-            toggleAppMode('edit');
+            toggleAppMode('edit', { persist: false });
         }
     });
 }
@@ -2108,50 +2413,7 @@ document.addEventListener('keydown', async (e) => {
         return;
     }
 
-    // Editor Formatting Shortcuts (Ctrl+B, Ctrl+I, Ctrl+E, Ctrl+Shift+X)
-    if ((e.ctrlKey || e.metaKey) && !e.altKey) {
-        const key = e.key.toLowerCase();
-        if (key === 'b') {
-            e.preventDefault();
-            applyFormatting('bold');
-            const content = getEditorContent();
-            const previewContainer = document.getElementById('preview-container');
-            if (previewContainer) renderPreview(content, previewContainer);
-            return;
-        }
-        if (key === 'i') {
-            e.preventDefault();
-            applyFormatting('italic');
-            const content = getEditorContent();
-            const previewContainer = document.getElementById('preview-container');
-            if (previewContainer) renderPreview(content, previewContainer);
-            return;
-        }
-        if (key === 'u') {
-            e.preventDefault();
-            applyFormatting('underline');
-            const content = getEditorContent();
-            const previewContainer = document.getElementById('preview-container');
-            if (previewContainer) renderPreview(content, previewContainer);
-            return;
-        }
-        if (key === 'e') {
-            e.preventDefault();
-            applyFormatting('code');
-            const content = getEditorContent();
-            const previewContainer = document.getElementById('preview-container');
-            if (previewContainer) renderPreview(content, previewContainer);
-            return;
-        }
-        if (e.shiftKey && key === 'x') {
-            e.preventDefault();
-            applyFormatting('strike');
-            const content = getEditorContent();
-            const previewContainer = document.getElementById('preview-container');
-            if (previewContainer) renderPreview(content, previewContainer);
-            return;
-        }
-    }
+    // Formatting and navigation shortcuts live in shortcuts.js (single registry, also drives the cheatsheet)
 
     // Alt+Backspace or Ctrl+Shift+D: Delete current active note with rich cross-verification
     const isEditingInput = document.activeElement && (document.activeElement.tagName === 'INPUT' || document.activeElement.tagName === 'TEXTAREA');

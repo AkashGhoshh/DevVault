@@ -230,7 +230,7 @@ class FileSystemSyncManager {
                             tags: Array.isArray(frontmatter.tags) ? frontmatter.tags.join(', ') : (frontmatter.tags || ''),
                             isPinned: Boolean(frontmatter.pinned),
                             folder: noteFolder,
-                            updatedAt: frontmatter.updatedAt ? new Date(frontmatter.updatedAt).getTime() : file.lastModified,
+                            updatedAt: this.parseTime(frontmatter.updatedAt, file.lastModified),
                             isExpanded: true
                         });
                     } catch (readErr) {
@@ -302,10 +302,24 @@ class FileSystemSyncManager {
         return filename;
     }
 
+    parseTime(value, fallback) {
+        const t = value ? new Date(value).getTime() : NaN;
+        return Number.isFinite(t) ? t : fallback;
+    }
+
+    // Folder names may be nested ("a/b"); keep each segment filesystem-safe
+    sanitizeFolderPath(folder) {
+        return String(folder || '')
+            .split('/')
+            .map(seg => seg.trim().replace(/[\\:*?"<>|]/g, '-'))
+            .filter(seg => seg && seg !== '.' && seg !== '..');
+    }
+
     serializeToMarkdown(note) {
-        const id = note.id || ('note_' + Math.random().toString(36).substr(2, 9));
-        const title = (note.title || 'Untitled Note').replace(/"/g, '\\"');
-        const folder = (note.folder || '').replace(/"/g, '\\"');
+        const id = note.id || ('note_' + Math.random().toString(36).slice(2, 11));
+        const yamlEscape = (v) => String(v).replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\r?\n/g, ' ');
+        const title = yamlEscape(note.title || 'Untitled Note');
+        const folder = yamlEscape(note.folder || '');
         const isPinned = Boolean(note.isPinned);
         const updatedAt = new Date(note.updatedAt || Date.now()).toISOString();
 
@@ -315,7 +329,7 @@ class FileSystemSyncManager {
         } else if (typeof note.tags === 'string' && note.tags.trim()) {
             tagArray = note.tags.split(',').map(t => t.trim().replace(/^#/, '')).filter(Boolean);
         }
-        const tagsFormatted = tagArray.length > 0 ? `[${tagArray.map(t => `"${t}"`).join(', ')}]` : '[]';
+        const tagsFormatted = tagArray.length > 0 ? `[${tagArray.map(t => `"${yamlEscape(t.replace(/,/g, ' '))}"`).join(', ')}]` : '[]';
 
         const frontmatter = [
             '---',
@@ -326,7 +340,6 @@ class FileSystemSyncManager {
             `pinned: ${isPinned}`,
             `updatedAt: "${updatedAt}"`,
             '---',
-            '',
             note.content || ''
         ].join('\n');
 
@@ -338,13 +351,14 @@ class FileSystemSyncManager {
             return { frontmatter: {}, content: rawText };
         }
 
-        const match = rawText.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n([\s\S]*)$/);
+        const match = rawText.match(/^---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n([\s\S]*))?$/);
         if (!match) {
             return { frontmatter: {}, content: rawText };
         }
 
         const yamlBlock = match[1];
-        const content = match[2];
+        // Body is kept verbatim (no separator stripping), so files from other editors round-trip unchanged
+        const content = match[2] || '';
         const fm = {};
 
         yamlBlock.split('\n').forEach(line => {
@@ -353,15 +367,25 @@ class FileSystemSyncManager {
                 const key = line.slice(0, sepIdx).trim();
                 let val = line.slice(sepIdx + 1).trim();
 
-                if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
-                    val = val.slice(1, -1);
-                }
+                const unquote = (s) => {
+                    if (s.length >= 2 && s.startsWith('"') && s.endsWith('"')) {
+                        return s.slice(1, -1).replace(/\\(["\\])/g, '$1');
+                    }
+                    if (s.length >= 2 && s.startsWith("'") && s.endsWith("'")) {
+                        return s.slice(1, -1);
+                    }
+                    return s;
+                };
+                const wasQuoted = /^(".*"|'.*')$/.test(val) && val.length >= 2;
+                val = unquote(val);
 
-                if (val === 'true') val = true;
+                if (wasQuoted) {
+                    // quoted scalars stay strings
+                } else if (val === 'true') val = true;
                 else if (val === 'false') val = false;
                 else if (val.startsWith('[') && val.endsWith(']')) {
                     const inner = val.slice(1, -1).trim();
-                    val = inner ? inner.split(',').map(s => s.trim().replace(/^["']|["']$/g, '')) : [];
+                    val = inner ? inner.split(',').map(s => unquote(s.trim())) : [];
                 }
 
                 fm[key] = val;
@@ -379,7 +403,11 @@ class FileSystemSyncManager {
         if (!folderName || folderName === 'Standalone' || folderName === 'General') {
             return this.dirHandle;
         }
-        return await this.dirHandle.getDirectoryHandle(folderName, { create });
+        let handle = this.dirHandle;
+        for (const segment of this.sanitizeFolderPath(folderName)) {
+            handle = await handle.getDirectoryHandle(segment, { create });
+        }
+        return handle;
     }
 
     async writeNoteToDisk(note) {
@@ -402,7 +430,26 @@ class FileSystemSyncManager {
             if (existingEntry && existingEntry.folder === targetFolder) {
                 filename = existingEntry.filename;
             } else {
-                filename = this.sanitizeFilename(note.title);
+                // Never overwrite another note's file that happens to share this title
+                const taken = new Set();
+                for (const [otherId, entry] of this.fileMap) {
+                    if (otherId !== note.id && entry.folder === targetFolder) {
+                        taken.add(entry.filename.toLowerCase());
+                    }
+                }
+                filename = this.sanitizeFilename(note.title, taken);
+                // ...and not a file that exists on disk but isn't tracked yet
+                for (let n = 1; n < 1000; n++) {
+                    let exists = true;
+                    try {
+                        await folderHandle.getFileHandle(filename, { create: false });
+                    } catch (e) {
+                        exists = false;
+                    }
+                    if (!exists) break;
+                    taken.add(filename.toLowerCase());
+                    filename = this.sanitizeFilename(note.title, taken);
+                }
             }
 
             const fileHandle = await folderHandle.getFileHandle(filename, { create: true });
@@ -437,9 +484,10 @@ class FileSystemSyncManager {
         }
 
         try {
-            const targetFolder = (note.folder && note.folder !== 'Standalone' && note.folder !== 'General') ? note.folder : '';
             const existingEntry = this.fileMap.get(note.id);
-            const filename = existingEntry ? existingEntry.filename : this.sanitizeFilename(note.title);
+            if (!existingEntry) return; // never written/tracked: don't guess a filename and risk deleting another note's file
+            const targetFolder = existingEntry.folder;
+            const filename = existingEntry.filename;
 
             const folderHandle = await this.getFolderHandle(targetFolder, false);
             await folderHandle.removeEntry(filename);
@@ -476,7 +524,7 @@ class FileSystemSyncManager {
                 const noteFolder = folderName || frontmatter.folder || '';
                 const isPinned = Boolean(frontmatter.pinned);
                 const tags = Array.isArray(frontmatter.tags) ? frontmatter.tags.join(', ') : (frontmatter.tags || '');
-                const updatedAt = frontmatter.updatedAt ? new Date(frontmatter.updatedAt).getTime() : file.lastModified;
+                const updatedAt = this.parseTime(frontmatter.updatedAt, file.lastModified);
 
                 const note = {
                     id: noteId,
@@ -521,24 +569,22 @@ class FileSystemSyncManager {
             return list;
         };
 
-        // Scan root directory
-        const rootEntries = await getEntries(this.dirHandle);
-        for (const handle of rootEntries) {
-            if (handle.name.startsWith('.') || handle.name === 'attachments' || handle.name === 'node_modules') {
-                continue;
-            }
-
-            if (handle.kind === 'file') {
-                await processFile(handle, ''); // Root note
-            } else if (handle.kind === 'directory') {
-                const subEntries = await getEntries(handle);
-                for (const subHandle of subEntries) {
-                    if (subHandle.kind === 'file') {
-                        await processFile(subHandle, handle.name);
-                    }
+        // Scan the vault recursively (bounded depth); folder = relative path from the root
+        const MAX_DEPTH = 6;
+        const scanDir = async (dirHandle, relPath, depth) => {
+            const entries = await getEntries(dirHandle);
+            for (const handle of entries) {
+                if (handle.name.startsWith('.') || handle.name === 'attachments' || handle.name === 'node_modules') {
+                    continue;
+                }
+                if (handle.kind === 'file') {
+                    await processFile(handle, relPath);
+                } else if (handle.kind === 'directory' && depth < MAX_DEPTH) {
+                    await scanDir(handle, relPath ? `${relPath}/${handle.name}` : handle.name, depth + 1);
                 }
             }
-        }
+        };
+        await scanDir(this.dirHandle, '', 0);
 
         console.log(`[fsSync] Scanned disk: found ${loadedNotes.length} notes`);
         return loadedNotes;

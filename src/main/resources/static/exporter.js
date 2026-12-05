@@ -456,7 +456,7 @@ class ExportManager {
                 <div>${bodyContent}</div>
                 <div class="footer">
                     <span>DevVault Archival Standard</span>
-                    <span>Document: ${filename}</span>
+                    <span>Document: ${this.escapeHtml(filename)}</span>
                 </div>
                 <script>
                     window.onload = function() { window.print(); };
